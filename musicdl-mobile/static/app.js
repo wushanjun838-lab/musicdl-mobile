@@ -1231,11 +1231,10 @@ function renderCarousel(sorted) {
       <span class="album-cover">
         <span class="cover-fallback big">♪</span>
         <img src="${coverSrc(t)}" loading="lazy" alt="" referrerpolicy="no-referrer">
-        <span class="album-info">
-          <span class="album-name">${esc(t.song_name)}</span>
-          <span class="album-artist">${esc(t.singers)}</span>
-          <span class="album-sub">▶ ${esc(t.source_label || t.source)}${t.duration ? ' · ' + esc(t.duration) : ''}</span>
-        </span>
+      </span>
+      <span class="album-info">
+        <span class="album-name">${esc(t.song_name)}</span>
+        <span class="album-artist">${esc(t.singers)}</span>
       </span>`;
     bindCoverError(card.querySelector('img'), t);
     card.addEventListener('click', () => {
@@ -2321,3 +2320,150 @@ setInterval(pushNativeState,5000);
   const _play=play;
   play=async function(token,skip){await _play(token,skip);syncFocus();};
 })();
+
+/* ================= v20 Liquid Glass 重做 ================= */
+function toast(msg){const el=$('#toast');el.textContent=msg;el.classList.add('show');
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),5000);
+  el.onclick=()=>el.classList.remove('show');}
+(function(){
+  /* 默认 aurora(首次) */
+  try{if(!localStorage.getItem('shenggui_v20')){localStorage.setItem('shenggui_v20','1');
+    if(!localStorage.getItem('shenggui_theme')||localStorage.getItem('shenggui_theme')==='navy')applyTheme('aurora');}}catch{}
+  /* Launch 1.2s -> Onboarding(首次) */
+  const launch=$('#launch'),ob=$('#onboarding');
+  let seen=false;try{seen=localStorage.getItem('shenggui_onboarded')==='1'}catch{}
+  setTimeout(()=>{launch.classList.add('gone');
+    setTimeout(()=>launch.remove(),480);
+    if(!seen)ob.hidden=false;},1200);
+  const track=$('#obTrack');let page=0;
+  const syncOb=()=>{document.querySelectorAll('#obIndicator i').forEach((d,i)=>d.classList.toggle('on',i===page));
+    $('#obSignin').hidden=page!==2;$('#obContinue').textContent=page===2?'开始听歌':'继续';};
+  track.addEventListener('scroll',()=>{page=Math.round(track.scrollLeft/track.clientWidth);syncOb()},{passive:true});
+  const finishOb=()=>{try{localStorage.setItem('shenggui_onboarded','1')}catch{}ob.hidden=true};
+  const openAuth=()=>{$('#authBackdrop').hidden=false;const s=$('#authSheet');
+    s.classList.add('open');s.setAttribute('aria-hidden','false')};
+  const closeAuth=()=>{$('#authBackdrop').hidden=true;const s=$('#authSheet');
+    s.classList.remove('open');s.setAttribute('aria-hidden','true')};
+  $('#obContinue').onclick=()=>{if(page<2){page++;track.scrollTo({left:page*track.clientWidth,behavior:'smooth'});syncOb()}
+    else{finishOb();openAuth()}};
+  $('#obSignin').onclick=()=>{finishOb();openAuth()};
+  $('#authGuest').onclick=()=>{closeAuth();toast('已以游客身份进入')};
+  $('#authApple').onclick=()=>{closeAuth();toast('已进入声轨')};
+  $('#authBackdrop').onclick=closeAuth;
+  $('#authForm').addEventListener('submit',e=>{e.preventDefault();
+    const v=$('#authEmail').value.trim(),err=$('#authErr'),inp=$('#authEmail');
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)){inp.classList.add('error');err.textContent='请输入正确的邮箱地址';return}
+    inp.classList.remove('error');err.textContent='';closeAuth();toast('已进入声轨')});
+  syncOb();
+
+  /* 浏览全部 genre */
+  const GENRES=[['流行','流行热歌','linear-gradient(135deg,#db2777,#7c3aed)'],['嘻哈','说唱','linear-gradient(135deg,#ea580c,#dc2626)'],
+    ['摇滚','经典摇滚','linear-gradient(135deg,#4f46e5,#7c3aed)'],['电子','电子音乐','linear-gradient(135deg,#0891b2,#2563eb)'],
+    ['爵士','爵士乐','linear-gradient(135deg,#0f766e,#65a30d)'],['粤语','粤语经典','linear-gradient(135deg,#be123c,#7c2d12)'],
+    ['民谣','民谣','linear-gradient(135deg,#a16207,#365314)'],['治愈','治愈系歌曲','linear-gradient(135deg,#0e7490,#134e4a)']];
+  const gg=$('#genreGrid');
+  GENRES.forEach(([label,q,bg])=>{const b=document.createElement('button');b.type='button';
+    b.className='genre-tile';b.style.background=bg;b.textContent=label;
+    b.onclick=()=>{$('#searchInput').value=q;runSearch(q)};gg.appendChild(b)});
+
+  /* 最近播放 4 列网格 + 个人统计 */
+  window.renderRecentGrid=function(){
+    const grid=$('#recentGrid');if(!grid)return;
+    const hist=lsGet(LS_HISTORY).slice(0,8);
+    $('#recentEmpty').hidden=hist.length>0;grid.innerHTML='';
+    hist.forEach(t=>{tracks.set(t.token,t);
+      const b=document.createElement('button');b.type='button';b.className='recent-item';
+      b.innerHTML=`<span class="rc">${t.cover_url?`<img src="${coverSrc(t)}" alt="" referrerpolicy="no-referrer">`:'♪'}</span>
+        <strong>${esc(t.song_name)}</strong><small>${esc(t.singers)}</small>`;
+      bindCoverError(b.querySelector('img'),t);
+      b.onclick=()=>playStored(t);grid.appendChild(b)});
+    const stats=$('#profileStats');
+    if(stats)stats.innerHTML=
+      `<div><strong>${myPlaylists().length}</strong><small>歌单</small></div>
+       <div><strong>${lsGet(LS_FAVS).length}</strong><small>收藏</small></div>
+       <div><strong>${lsGet(LS_HISTORY).length}</strong><small>最近播放</small></div>`;
+  };
+  renderRecentGrid();
+  const _record=recordHistory;
+  recordHistory=function(t){_record(t);renderRecentGrid()};
+
+  /* Glass intensity / 辅助功能 */
+  const applyGlass=id=>{document.documentElement.dataset.glass=id;
+    try{localStorage.setItem('shenggui_glass',id)}catch{}
+    document.querySelectorAll('#glassPicker button').forEach(b=>b.classList.toggle('on',b.dataset.glass===id))};
+  document.querySelectorAll('#glassPicker button').forEach(b=>b.onclick=()=>{applyGlass(b.dataset.glass);toast('Liquid Glass：'+b.textContent)});
+  try{applyGlass(localStorage.getItem('shenggui_glass')||'standard')}catch{applyGlass('standard')}
+  const bindToggle=(id,key,cls,label)=>{
+    const btn=$(id);if(!btn)return;let on=false;
+    try{on=localStorage.getItem(key)==='1'}catch{}
+    const sync=()=>{document.documentElement.classList.toggle(cls,on);
+      btn.querySelector('.toggle').classList.toggle('on',on)};
+    sync();
+    btn.onclick=()=>{on=!on;try{localStorage.setItem(key,on?'1':'0')}catch{}sync();toast(label+(on?'已开':'已关'))};
+  };
+  bindToggle('#reduceTransparencyBtn','shenggui_reduce_transparency','reduce-transparency','降低透明度');
+  bindToggle('#reduceMotionBtn','shenggui_reduce_motion','reduce-motion','减弱动态效果');
+  const syncFadeToggle=()=>{const t=$('#fadeToggle');if(t)t.classList.toggle('on',fadeOn)};
+  syncFadeToggle();$('#fadeBtn').addEventListener('click',()=>setTimeout(syncFadeToggle,0));
+
+  /* Now Playing: 音量/接下来/随机/歌词/歌手 */
+  const vol=$('#volumeBar');
+  vol.addEventListener('input',()=>{audio.volume=vol.value/100});
+  const syncUpNext=()=>{const i=queue.indexOf(currentToken);
+    const n=tracks.get(queue[i+1]);$('#upNextTitle').textContent=n?n.song_name:'—'};
+  audio.addEventListener('play',syncUpNext);setInterval(syncUpNext,3000);syncUpNext();
+  $('#upNextBtn').onclick=()=>openQueue();
+  $('#shuffleBtn').onclick=()=>$('#miniShuffleBtn').click();
+  let lyricsOn=true;
+  $('#lyricsBtn').onclick=()=>{lyricsOn=!lyricsOn;$('#lyrics').style.display=lyricsOn?'':'none';
+    $('#lyricsBtn').classList.toggle('on',lyricsOn)};
+  $('#lyricsBtn').classList.add('on');
+  $('#playerArtist').onclick=()=>{const t=tracks.get(currentToken);
+    if(t){closePlayer();openArtist(firstSinger(t))}};
+  $('#detailMore').onclick=()=>toast('更多操作在歌曲菜单里');
+  $('#libNewBtn').onclick=()=>{const pl=createPlaylist();openPlaylist(pl);toast('已新建歌单')};
+  $('#editProfileBtn').onclick=()=>toast('收藏与记录保存在本机');
+  $('#placeholderAction').onclick=()=>switchView('home');
+
+  /* Library 分段 */
+  document.querySelectorAll('#libraryTabs button').forEach(b=>b.onclick=()=>{
+    document.querySelectorAll('#libraryTabs button').forEach(x=>x.classList.toggle('on',x===b));
+    const tab=b.dataset.ltab,body=$('#libraryBody');body.innerHTML='';
+    const empty=msg=>{body.innerHTML=`<div class="placeholder"><div class="placeholder-viz">♪</div>
+      <p>${msg}</p><button class="glass-pill empty-action" type="button" onclick="switchView('home')">去首页</button></div>`};
+    if(tab==='playlists'){const pls=myPlaylists();
+      if(!pls.length)return empty('你的音乐库是空的。从首页或搜索保存点什么吧。');
+      pls.forEach(pl=>body.appendChild(groupCard(pl.name,`${(pl.tracks||[]).length} 首`,(pl.tracks||[])[0],()=>openPlaylist(pl))))}
+    else if(tab==='songs'||tab==='downloaded'){
+      const items=tab==='songs'?lsGet(LS_FAVS):lsGet('shenggui_offline_meta');
+      if(!items.length)return empty(tab==='songs'?'还没有收藏歌曲。':'还没有已下载歌曲。');
+      const ul=document.createElement('ul');ul.className='results';
+      items.forEach(t=>{tracks.set(t.token,t);addCard(t,ul);
+        ul.lastChild.onclick=e=>{if(!e.target.closest('button'))playStored(t)}});
+      body.appendChild(ul)}
+    else if(tab==='artists'){const list=lsGet(LS_FAV_AR);
+      if(!list.length)return empty('还没有收藏歌手。');
+      list.forEach(a=>body.appendChild(groupCard(a.name,'歌手',{cover_url:a.cover_url,token:''},()=>openArtist(a.name))))}
+    else{const list=lsGet(LS_FAV_AL);
+      if(!list.length)return empty('还没有收藏专辑。');
+      list.forEach(a=>body.appendChild(groupCard(a.album,a.artist||'专辑',{cover_url:a.cover_url,token:''},()=>openAlbum(a.album,a.artist))))}
+  });
+
+  /* 手势: 迷你播放器左右滑切歌; 播放页下滑关闭/左右滑切歌; 导航滚动隐藏 */
+  const swipe=(el,onL,onR,onD)=>{let x0=0,y0=0;
+    el.addEventListener('touchstart',e=>{x0=e.touches[0].clientX;y0=e.touches[0].clientY},{passive:true});
+    el.addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0;
+      if(Math.abs(dx)>56&&Math.abs(dx)>Math.abs(dy)*1.4)(dx<0?onL:onR)&& (dx<0?onL():onR());
+      else if(onD&&dy>72&&Math.abs(dy)>Math.abs(dx)*1.4)onD()},{passive:true})};
+  swipe($('#miniPlayer'),()=>step(1),()=>step(-1),null);
+  swipe($('#bigCover'),()=>step(1),()=>step(-1),()=>closePlayer());
+  let lastScroll=0;const wrap=$('#resultsWrap'),nav=$('#bottomNav');
+  wrap.addEventListener('scroll',()=>{const y=wrap.scrollTop;
+    if(y>140&&y>lastScroll+8)nav.classList.add('hide');
+    else if(y<lastScroll-8||y<60)nav.classList.remove('hide');
+    lastScroll=y},{passive:true});
+})();
+$('#playerCloseBtn').addEventListener('click',()=>$('#bottomNav').classList.remove('hide'));
+document.querySelector('.nav-item[data-view="library"]').addEventListener('click',()=>{
+  setTimeout(()=>document.querySelector('#libraryTabs button[data-ltab="playlists"]').click(),30)});
+document.querySelector('.nav-item[data-view="mine"]').addEventListener('click',()=>setTimeout(renderRecentGrid,30));
