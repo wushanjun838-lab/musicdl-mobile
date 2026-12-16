@@ -554,3 +554,108 @@ body[data-view="search"] #results,body[data-view="home"] #results{margin-top:6px
 .queue-idx{width:22px;text-align:center;color:var(--ter);flex:0 0 auto}
 .queue-text{flex:1;min-width:0}
 .comment-del{color:var(--ter);font-size:12px;margin-left:10px}
+
+/* v21 首页一比一还原 Discover 设计图 (390x844) */
+body[data-view="home"] .bg{
+  background:
+    radial-gradient(58% 34% at 12% 8%,rgba(219,39,119,.52),transparent 70%),
+    radial-gradient(72% 46% at 58% 58%,rgba(109,40,217,.46),transparent 72%),
+    radial-gradient(52% 34% at 96% 82%,rgba(8,145,178,.50),transparent 70%),
+    linear-gradient(180deg,#160a2e 0%,#0b0a24 46%,#050914 100%)}
+body[data-view="home"] .aurora{filter:blur(46px)}
+body[data-view="home"] .a1{width:62vw;height:62vw;left:-24vw;top:-8vh;background:radial-gradient(circle,rgba(236,72,153,.55),transparent 68%)}
+body[data-view="home"] .a2{width:78vw;height:78vw;right:-28vw;top:34vh;background:radial-gradient(circle,rgba(124,58,237,.52),transparent 68%)}
+body[data-view="home"] .a3{width:58vw;height:58vw;left:auto;right:-18vw;bottom:-12vh;background:radial-gradient(circle,rgba(34,211,238,.46),transparent 68%)}
+body[data-view="home"] .results-wrap{padding:calc(var(--safe-t) + 56px) 24px 178px}
+body[data-view="home"] #catbar,
+body[data-view="home"] #heroMain,
+body[data-view="home"] .quick-row,
+body[data-view="home"] #sceneRow,
+body[data-view="home"] .hot-head,
+body[data-view="home"] #homeStatus,
+body[data-view="home"] #tileGrid,
+body[data-view="home"] #results,
+body[data-view="home"] #loadMore{display:none!important}
+body[data-view="home"] .discover-head{margin:0;align-items:flex-start}
+body[data-view="home"] .discover-title{font-size:41px;line-height:1.08;font-weight:800;letter-spacing:-1.1px}
+body[data-view="home"] .discover-sub{font-size:15px;color:#bda9dd;margin-top:7px;letter-spacing:.1px}
+body[data-view="home"] .head-actions{padding-top:10px}
+body[data-view="home"] .search-pill{width:98px;height:40px;border-radius:99px;color:#fff;
+  background:linear-gradient(135deg,rgba(255,255,255,.20),rgba(124,58,237,.18) 55%,rgba(34,211,238,.16));
+  border:1px solid rgba(255,255,255,.62);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.75),inset 0 -8px 16px rgba(255,255,255,.08),0 14px 30px rgba(0,0,0,.38)}
+body[data-view="home"] .home-head{align-items:baseline;margin:32px 0 15px}
+body[data-view="home"] .home-head .section-title{font-size:21px;font-weight:720;letter-spacing:-.25px;margin:0}
+body[data-view="home"] .section-more{font-size:13.5px;color:#93a5ff;padding:4px 0 4px 14px}
+body[data-view="home"] .carousel{gap:14px;margin:0 -24px;padding:0 24px 2px;scroll-snap-type:none}
+body[data-view="home"] .album-card{flex:0 0 104px}
+body[data-view="home"] .album-cover{width:104px;height:104px;border-radius:14px;background:#1b1538}
+body[data-view="home"] .album-info{margin-top:9px}
+body[data-view="home"] .album-name{font-size:13.5px;font-weight:600;line-height:1.25}
+body[data-view="home"] .album-artist{font-size:11.5px;color:rgba(255,255,255,.62);margin-top:3px;line-height:1.3}
+body[data-view="home"] .recent-head{margin-top:29px}
+body[data-view="home"] .recent-list{display:block}
+.home-recent-row{display:flex;align-items:center;gap:14px;height:60px;cursor:pointer;border-radius:12px}
+.home-recent-row:active{background:rgba(255,255,255,.05)}
+.home-recent-cover{position:relative;width:48px;height:48px;border-radius:10px;overflow:hidden;flex:0 0 auto;
+  display:flex;align-items:center;justify-content:center;background:#1b1538}
+.home-recent-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.home-recent-main{flex:1;min-width:0}
+.home-recent-main strong{display:block;font-size:15.5px;font-weight:560;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.home-recent-main small{display:block;font-size:13px;color:rgba(255,255,255,.62);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.home-recent-row.playing .home-recent-main strong{color:#f9a8d4}
+.home-recent-dur{font-size:13px;color:rgba(255,255,255,.55);flex:0 0 auto}
+.home-recent-more{width:34px;height:44px;color:rgba(255,255,255,.82);font-size:16px;letter-spacing:1px;flex:0 0 auto}
+body[data-view="home"] .mini-player{width:min(528px,calc(100% - 32px));height:72px;bottom:calc(var(--safe-b) + 76px);
+  border-radius:24px;padding:0 14px 0 12px;gap:10px;
+  background:linear-gradient(100deg,rgba(190,24,93,.34),rgba(76,29,149,.38) 48%,rgba(8,145,178,.34));
+  border:1px solid rgba(255,255,255,.58);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.72),inset 0 -14px 26px rgba(255,255,255,.07),0 22px 44px rgba(0,0,0,.48)}
+body[data-view="home"] .mini-progress{top:0;left:24px;right:24px;height:2px;background:rgba(255,255,255,.16)}
+body[data-view="home"] .mini-progress i{background:linear-gradient(90deg,#f472b6,#a78bfa,#22d3ee)}
+body[data-view="home"] .mini-cover{width:52px;height:52px;border-radius:12px}
+body[data-view="home"] .mini-title{font-size:16px;font-weight:600}
+body[data-view="home"] .mini-artist{font-size:13px;color:rgba(255,255,255,.72);margin-top:2px}
+body[data-view="home"] .mini-shuffle,body[data-view="home"] #miniNextBtn{display:none}
+body[data-view="home"] .mini-play{width:47px;height:47px;border-radius:50%;
+  background:radial-gradient(circle at 34% 28%,rgba(255,255,255,.34),rgba(255,255,255,.08) 58%,rgba(255,255,255,.16));
+  border:1.5px solid rgba(255,255,255,.72);
+  box-shadow:inset 0 1.5px 0 rgba(255,255,255,.85),inset 0 -8px 16px rgba(255,255,255,.10),0 12px 26px rgba(0,0,0,.42)}
+body[data-view="home"] .bottom-nav{width:min(528px,calc(100% - 32px));height:58px;bottom:calc(var(--safe-b) + 10px);
+  border-radius:99px;padding:0 12px;overflow:visible;
+  background:linear-gradient(100deg,rgba(190,24,93,.30),rgba(76,29,149,.34) 50%,rgba(8,145,178,.30));
+  border:1px solid rgba(255,255,255,.52);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.68),inset 0 -12px 24px rgba(255,255,255,.06),0 20px 42px rgba(0,0,0,.48)}
+body[data-view="home"] .nav-item{height:50px;font-size:11px;gap:2px;color:rgba(255,255,255,.62)}
+body[data-view="home"] .nav-item.on{color:#fff}
+body[data-view="home"] .nav-item.on::before{display:none}
+body[data-view="home"] .nav-center-label{display:none}
+body[data-view="home"] .nav-center-disc{width:58px;height:58px;margin-top:-24px;color:#fff;
+  background:radial-gradient(circle at 34% 26%,rgba(255,255,255,.38),rgba(167,139,250,.22) 52%,rgba(34,211,238,.20));
+  border:1.5px solid rgba(255,255,255,.78);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.88),inset 0 -14px 24px rgba(255,255,255,.10),0 18px 36px rgba(0,0,0,.5)}
+/* v21b proportion pass vs Discover mockup */
+body[data-view="home"] .results-wrap{padding-top:calc(var(--safe-t) + 50px)}
+body[data-view="home"] .discover-title{font-size:37px}
+body[data-view="home"] .discover-sub{font-size:14.5px;margin-top:6px}
+body[data-view="home"] .search-pill{width:94px;height:39px}
+body[data-view="home"] .home-head{margin:27px 0 13px}
+body[data-view="home"] .home-head .section-title{font-size:20px}
+body[data-view="home"] .carousel{gap:12px}
+body[data-view="home"] .album-card{flex-basis:86px}
+body[data-view="home"] .album-cover{width:86px;height:86px;border-radius:13px}
+body[data-view="home"] .album-name{font-size:13px}
+body[data-view="home"] .album-artist{font-size:11px}
+body[data-view="home"] .recent-head{margin-top:25px}
+body[data-view="home"] .home-head:has(+ .quick-row){display:none!important}
+.home-recent-row{height:57px;gap:13px}
+.home-recent-cover{width:46px;height:46px}
+.home-recent-main strong{font-size:15px}
+.home-recent-main small{font-size:12.5px}
+body[data-view="home"] .mini-player{height:68px;bottom:calc(var(--safe-b) + 72px);border-radius:22px}
+body[data-view="home"] .mini-cover{width:49px;height:49px}
+body[data-view="home"] .mini-play{width:45px;height:45px}
+body[data-view="home"] .bottom-nav{height:55px}
+body[data-view="home"] .nav-center-disc{width:55px;height:55px;margin-top:-19px}
+body[data-view="home"] .album-card{width:86px;min-width:0;overflow:hidden}
+body[data-view="home"] .album-info{overflow:hidden}

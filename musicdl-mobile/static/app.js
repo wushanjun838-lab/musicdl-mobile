@@ -1207,6 +1207,54 @@ function renderHero(sorted) {
     (t.cover_url ? `<img src="${coverSrc(t)}" alt="" referrerpolicy="no-referrer">` : '');
   bindCoverError(cover.querySelector('img'), t);
 }
+const homeWorthy = (t) => t.cover_url && /^\d+:\d{2}$/.test(String(t.duration||'').replace(/^00:/,'')) &&
+  !/合集|串烧|慢摇|DJ|热门歌曲/.test(t.song_name||'');
+function renderHomeRecent(sorted) {
+  const box = $('#recentList');
+  if (!box) return;
+  let hist = [];
+  try { hist = lsGet(LS_HISTORY).slice(0, 5); } catch {}
+  const rows = hist.map((t) => ({ t, stored: true }));
+  if (rows.length < 5 && sorted && sorted.length) {
+    const used = new Set(rows.map((r) => `${r.t.song_name}|${r.t.singers}`));
+    const worthy = sorted.filter(homeWorthy);
+    const start = worthy.length >= 10 ? 5 : 3;
+    for (const t of worthy.slice(start)) {
+      const k = `${t.song_name}|${t.singers}`;
+      if (used.has(k)) continue;
+      used.add(k); rows.push({ t, stored: false });
+      if (rows.length >= 5) break;
+    }
+  }
+  if (!rows.length) return;
+  const empty = $('#recentEmpty'); if (empty) empty.hidden = true;
+  box.innerHTML = '';
+  rows.forEach(({ t, stored }) => {
+    tracks.set(t.token, t);
+    const row = document.createElement('div');
+    row.className = 'home-recent-row' + (t.token === currentToken ? ' playing' : '');
+    row.dataset.token = t.token;
+    row.setAttribute('role', 'button'); row.tabIndex = 0;
+    row.innerHTML = `
+      <span class="home-recent-cover"><span class="cover-fallback">♪</span>
+        ${t.cover_url ? `<img src="${coverSrc(t)}" loading="eager" alt="" referrerpolicy="no-referrer">` : ''}</span>
+      <span class="home-recent-main"><strong>${esc(t.song_name)}</strong><small>${esc(t.singers)}</small></span>
+      <span class="home-recent-dur">${esc(String(t.duration || '').replace(/^00:/,''))}</span>
+      <button class="home-recent-more" type="button" aria-label="更多操作 ${esc(t.song_name)}">···</button>`;
+    bindCoverError(row.querySelector('img'), t);
+    const go = () => {
+      if (t.token === currentToken) togglePlay();
+      else if (stored) playStored(t);
+      else { if (sorted) queue = sorted.map((x) => x.token); play(t.token); }
+    };
+    row.addEventListener('click', (e) => { if (!e.target.closest('.home-recent-more')) go(); });
+    row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+    row.querySelector('.home-recent-more').addEventListener('click', (e) => {
+      e.stopPropagation(); if (typeof openTrackMenu === 'function') openTrackMenu(t);
+    });
+    box.appendChild(row);
+  });
+}
 function renderCarousel(sorted) {
   renderHero(sorted);
   const car = $('#carousel');
@@ -1214,12 +1262,12 @@ function renderCarousel(sorted) {
   const seen = new Set();
   const picks = [];
   for (const t of sorted) {
-    if (!t.cover_url || t.token === heroToken) continue;
+    if (!homeWorthy(t)) continue;
     const key = `${t.song_name}|${t.singers}`;
     if (seen.has(key)) continue;
     seen.add(key);
     picks.push(t);
-    if (picks.length >= 12) break;
+    if (picks.length >= 10) break;
   }
   car.innerHTML = '';
   picks.forEach((t) => {
@@ -1243,14 +1291,9 @@ function renderCarousel(sorted) {
     });
     car.appendChild(card);
   });
-  const first = car.querySelector('.album-card');
-  if (first && car.dataset.kw !== currentKeyword) {
-    car.dataset.kw = currentKeyword;
-    const fr = first.getBoundingClientRect();
-    const cr = car.getBoundingClientRect();
-    car.scrollLeft += (fr.left + fr.width / 2) - (cr.left + cr.width / 2);
-  }
+  car.scrollLeft = 0;
   updateCarouselFx();
+  renderHomeRecent(sorted);
 }
 
 let carouselRaf = null;
@@ -1353,14 +1396,15 @@ async function initApp() {
   });
   const hour = new Date().getHours();
   $('#greetTitle').textContent = hour < 6 ? '夜深了' : hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好';
-  const gs=$('#greetSub'); if(gs) gs.textContent = hour<12?'今天，想听点什么？':hour<18?'下午，想听点什么？':'今晚，想听点什么？';
+  const gs=$('#greetSub'); if(gs) gs.textContent = 'Your music, freshly picked';
   $('#bellBtn').addEventListener('click', () => toast('暂无新通知'));
   $('#homeSearch').addEventListener('click', () => { haptic(); switchView('search'); });
   const scrollToHot = () => {
     const el = document.querySelector('.hot-head');
     if (el) el.scrollIntoView({ behavior: REDUCED_MOTION ? 'auto' : 'smooth', block: 'start' });
   };
-  $('#albumMore').addEventListener('click', scrollToHot);
+  $('#albumMore').addEventListener('click', () => { if (typeof openPlaylistSquare === 'function') openPlaylistSquare(); else scrollToHot(); });
+  const rm=$('#recentMore'); if(rm) rm.addEventListener('click', () => switchView('mine'));
   $('#hotAll').addEventListener('click', scrollToHot);
   $('#heroMain').addEventListener('click', () => {
     if (!heroToken) return;
@@ -2377,6 +2421,7 @@ function toast(msg){const el=$('#toast');el.textContent=msg;el.classList.add('sh
         <strong>${esc(t.song_name)}</strong><small>${esc(t.singers)}</small>`;
       bindCoverError(b.querySelector('img'),t);
       b.onclick=()=>playStored(t);grid.appendChild(b)});
+    if (typeof renderHomeRecent === 'function') renderHomeRecent(allResults.length ? sortedResults() : null);
     const stats=$('#profileStats');
     if(stats)stats.innerHTML=
       `<div><strong>${myPlaylists().length}</strong><small>歌单</small></div>
