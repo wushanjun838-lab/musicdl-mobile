@@ -1924,3 +1924,339 @@ openTrackMenu=function(t){
     {label:'下载',fn:()=>startDownload(t.token,null)},
   ]);
 };
+
+/* ================= 阶段4氛围 v18 =================
+   歌词海报、本地评论、场景歌单、车载模式、发现/音乐库做实、
+   设置补全（呼吸强度/下载音质/WiFi/存储/关于）、APK 原生媒体桥。 */
+const SCENES=[
+ {id:'sleep',label:'睡前',sub:'安静助眠',q:'睡前轻音乐',c:'rgba(90,110,220,.5)'},
+ {id:'drive',label:'开车',sub:'一路顺风',q:'开车听的歌',c:'rgba(240,170,90,.5)'},
+ {id:'study',label:'学习',sub:'专注不打扰',q:'学习纯音乐',c:'rgba(90,190,160,.5)'},
+ {id:'sport',label:'运动',sub:'燃起来',q:'运动健身歌曲',c:'rgba(240,110,110,.5)'}];
+async function openScene(sc){
+  openDetail(sc.label+'歌单',detailHero({title:sc.label,sub:sc.sub+' · 场景歌单',
+    actionsHtml:'<button class="detail-primary" id="scenePlayAll" type="button">▶ 播放全部</button>'}));
+  const list=await searchCollect(sc.q,40);
+  const box=$('#detailList');if(!box)return;
+  detailTrackList(list,box);
+  const cov=document.querySelector('.detail-cover');
+  if(cov&&list[0])cov.innerHTML=coverImg(list[0]);
+  const pa=$('#scenePlayAll');if(pa)pa.onclick=()=>list.length?playListFrom(list):toast('暂无可播歌曲');
+}
+function renderScenes(el){
+  if(!el)return;el.innerHTML='';
+  SCENES.forEach(sc=>{const b=document.createElement('button');b.type='button';b.className='scene-card';
+    b.style.setProperty('--sc1',sc.c);
+    b.innerHTML=`<strong>${sc.label}</strong><small>${sc.sub}</small>`;
+    b.onclick=()=>openScene(sc);el.appendChild(b)});
+}
+renderScenes($('#sceneRow'));renderScenes($('#discScenes'));
+
+/* ---- 发现页做实：电台/榜单/场景/歌单/热搜 ---- */
+function renderDiscover(){
+  const ranks=$('#discRanks');
+  if(ranks&&!ranks.children.length)RANKS.forEach(r=>{
+    const b=document.createElement('button');b.type='button';b.className='scene-card';
+    b.innerHTML=`<strong>${r.label}</strong><small>点开看榜单</small>`;
+    b.onclick=()=>openRankings(r.id);ranks.appendChild(b)});
+  const pls=$('#discPlaylists');
+  if(pls&&!pls.children.length)CURATED_PLAYLISTS.slice(0,4).forEach(pl=>
+    pls.appendChild(groupCard(pl.name,pl.desc,null,()=>openPlaylist(pl))));
+  const hot=$('#discHot');
+  if(hot&&!hot.children.length)HOT_WORDS.forEach(w=>{
+    const b=document.createElement('button');b.type='button';b.className='disc-chip';b.textContent=w;
+    b.onclick=()=>{switchView('search');$('#searchInput').value=w;runSearch(w)};hot.appendChild(b)});
+}
+$('#discFmBtn').addEventListener('click',startFM);
+$('#discDailyBtn').addEventListener('click',()=>openDaily(false));
+$('#discRankMore').addEventListener('click',()=>openRankings());
+$('#discPlMore').addEventListener('click',openPlaylistSquare);
+
+/* ---- 音乐库做实：收藏/歌单/下载/最近/离线 ---- */
+function renderLibrary(){
+  const body=$('#libraryBody');if(!body)return;body.innerHTML='';
+  const favs=lsGet(LS_FAVS),pls=myPlaylists(),hist=lsGet(LS_HISTORY),
+        off=lsGet('shenggui_offline_meta');
+  $('#librarySummary').textContent=
+    `收藏 ${favs.length} 首 · 歌单 ${pls.length} 个 · 最近播放 ${hist.length} 首 · 离线 ${off.length} 首`;
+  const sec=(title,items,empty)=>{
+    const h=document.createElement('h3');h.className='detail-sub';h.textContent=title;body.appendChild(h);
+    if(!items.length){const p=document.createElement('p');p.className='mine-empty';p.textContent=empty;body.appendChild(p);return}
+    items.forEach(el=>body.appendChild(el))};
+  sec('我的歌单',pls.map(pl=>groupCard(pl.name,`${(pl.tracks||[]).length} 首`,(pl.tracks||[])[0],()=>openPlaylist(pl))),'还没有自建歌单，去「我的」新建。');
+  const favUl=document.createElement('ul');favUl.className='results';
+  favs.slice(0,10).forEach(t=>{tracks.set(t.token,t);addCard(t,favUl);
+    favUl.lastChild.onclick=e=>{if(e.target.closest('button'))return;playStored(t)}});
+  sec('收藏歌曲',favs.length?[favUl]:[],'点歌曲卡片上的爱心即可收藏。');
+  const histUl=document.createElement('ul');histUl.className='results';
+  hist.slice(0,10).forEach(t=>{tracks.set(t.token,t);addCard(t,histUl);
+    histUl.lastChild.onclick=e=>{if(e.target.closest('button'))return;playStored(t)}});
+  sec('最近播放',hist.length?[histUl]:[],'还没有播放记录。');
+  sec('离线与下载',[
+    groupCard('离线歌曲',off.length?`${off.length} 首已存手机`:'暂无离线歌曲',off[0],()=>switchView('mine')),
+    groupCard('下载列表',dlTotal?`已有 ${dlTotal} 个任务`:'查看进度与保存到本地',null,openDownloads),
+  ],'');
+}
+
+/* ---- 视图切换：发现/音乐库独立，搜索仍由首页搜索框进入 ---- */
+const _switchView17=switchView;
+switchView=function(view){
+  if(view!=='discover'&&view!=='library'){_switchView17(view);
+    $('#discoverSection').hidden=true;$('#librarySection').hidden=true;return}
+  currentView=view;
+  document.querySelectorAll('.nav-item').forEach(b=>{
+    const on=b.dataset.view===view;b.classList.toggle('on',on);
+    b.setAttribute('aria-pressed',on?'true':'false')});
+  document.body.dataset.view=view;
+  $('#catbar').hidden=true;$('#homeSearch').hidden=true;$('#homeHero').hidden=true;
+  $('#searchHead').hidden=true;$('#mineSection').hidden=true;
+  $('#results').hidden=true;$('#placeholder').hidden=true;
+  $('#discoverSection').hidden=view!=='discover';
+  $('#librarySection').hidden=view!=='library';
+  if(view==='discover')renderDiscover();
+  if(view==='library')renderLibrary();
+  $('#resultsWrap').scrollTop=0;
+};
+
+/* ---- 歌词海报：选一句歌词，Canvas 生成图片 ---- */
+let posterBlob=null;
+function openPoster(){
+  const t=currentToken&&tracks.get(currentToken);
+  if(!t)return toast('先选一首歌');
+  const lines=lyricLines.length?lyricLines:[{t:0,text:t.song_name}];
+  const box=$('#posterLines');box.innerHTML='';
+  const cur=lyricActive>=0?lyricActive:0;
+  lines.forEach((l,i)=>{
+    const b=document.createElement('button');b.type='button';
+    b.className='poster-line'+(i===cur?' on':'');b.textContent=l.text;
+    b.onclick=()=>{box.querySelectorAll('.poster-line').forEach(x=>x.classList.toggle('on',x===b));
+      makePoster(t,l.text)};
+    box.appendChild(b)});
+  $('#posterSheet').classList.add('open');
+  $('#posterSheet').setAttribute('aria-hidden','false');
+  $('#actionBackdrop').hidden=false;
+  makePoster(t,lines[cur].text);
+  const on=box.querySelector('.poster-line.on');
+  if(on)on.scrollIntoView({block:'center'});
+}
+function closePoster(){
+  $('#posterSheet').classList.remove('open');
+  $('#posterSheet').setAttribute('aria-hidden','true');
+  if(!$('#queueSheet').classList.contains('open'))$('#actionBackdrop').hidden=true;
+}
+async function makePoster(t,line){
+  const W=1080,H=1440,cv=document.createElement('canvas');cv.width=W;cv.height=H;
+  const g=cv.getContext('2d');
+  const cs=getComputedStyle(document.documentElement);
+  const base=cs.getPropertyValue('--base').trim()||'#0a0f1e';
+  const accent=cs.getPropertyValue('--accent').trim()||'#f0c475';
+  g.fillStyle=base;g.fillRect(0,0,W,H);
+  const glow=g.createRadialGradient(W*.85,H*.08,60,W*.85,H*.08,760);
+  glow.addColorStop(0,accent+'55');glow.addColorStop(1,'transparent');
+  g.fillStyle=glow;g.fillRect(0,0,W,H);
+  const glow2=g.createRadialGradient(W*.1,H*.95,60,W*.1,H*.95,700);
+  glow2.addColorStop(0,accent+'33');glow2.addColorStop(1,'transparent');
+  g.fillStyle=glow2;g.fillRect(0,0,W,H);
+  // 封面
+  const img=new Image();
+  await new Promise(r=>{img.onload=r;img.onerror=r;img.src=coverSrc(t)});
+  const cx=140,cy=150,cw=W-280;
+  g.save();
+  g.beginPath();g.roundRect(cx,cy,cw,cw,44);g.clip();
+  if(img.naturalWidth)g.drawImage(img,cx,cy,cw,cw);
+  else{g.fillStyle='rgba(255,255,255,.08)';g.fillRect(cx,cy,cw,cw);
+    g.fillStyle='rgba(255,255,255,.5)';g.font='220px sans-serif';g.textAlign='center';
+    g.fillText('♪',W/2,cy+cw/2+80)}
+  g.restore();
+  g.strokeStyle='rgba(255,255,255,.35)';g.lineWidth=2;
+  g.beginPath();g.roundRect(cx,cy,cw,cw,44);g.stroke();
+  // 歌词（自动换行）
+  g.fillStyle='#ffffff';g.textAlign='center';
+  g.font='600 64px "PingFang SC","Microsoft YaHei",sans-serif';
+  const words=String(line||'').split('');const rows=[];let row='';
+  for(const ch of words){if(g.measureText(row+ch).width>W-260){rows.push(row);row=ch}else row+=ch}
+  if(row)rows.push(row);
+  rows.slice(0,3).forEach((r,i)=>g.fillText(r,W/2,cy+cw+150+i*92));
+  g.font='300 42px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillStyle='rgba(255,255,255,.75)';
+  g.fillText(`${t.song_name} · ${t.singers}`,W/2,H-150);
+  g.font='300 34px sans-serif';g.fillStyle=accent;
+  g.fillText('声 轨 · musicdl',W/2,H-84);
+  posterBlob=await new Promise(r=>cv.toBlob(r,'image/png'));
+  const url=URL.createObjectURL(posterBlob);
+  const prev=$('#posterPreview');prev.src=url;prev.hidden=false;
+  const save=$('#posterSave');save.href=url;save.hidden=false;
+  $('#posterShare').hidden=false;
+}
+$('#posterBtn').addEventListener('click',openPoster);
+$('#posterClose').addEventListener('click',closePoster);
+$('#posterShare').addEventListener('click',async()=>{
+  if(!posterBlob)return;
+  const file=new File([posterBlob],'歌词海报.png',{type:'image/png'});
+  try{
+    if(navigator.canShare&&navigator.canShare({files:[file]}))
+      await navigator.share({files:[file],title:'歌词海报'});
+    else toast('点「保存图片」存到手机再分享');
+  }catch{/* 用户取消 */}
+});
+
+/* ---- 歌曲评论：本地留言（源站无公开评论接口，如实标注） ---- */
+const LS_COMMENTS='shenggui_comments';
+function openComments(){
+  const t=currentToken&&tracks.get(currentToken);
+  if(!t)return toast('先选一首歌');
+  const key=trackKey(t);
+  openDetail('评论',`<p class="home-status">「${esc(t.song_name)} · ${esc(t.singers)}」的留言保存在本机（源站未开放公开评论）。</p>
+    <form class="comment-form" id="commentForm">
+      <input id="commentInput" maxlength="200" placeholder="写下这一刻的感受…" aria-label="写评论">
+      <button class="detail-primary" type="submit">发表</button>
+    </form><div id="commentList"></div>`);
+  const render=()=>{
+    const all=lsGet(LS_COMMENTS).filter(c=>c.key===key);
+    const box=$('#commentList');if(!box)return;
+    box.innerHTML=all.length?'':'<p class="mine-empty">还没有留言，来写第一句。</p>';
+    all.forEach(c=>{
+      const d=document.createElement('div');d.className='comment-item';
+      d.innerHTML=`<button class="comment-del" type="button">删除</button>
+        <small>${new Date(c.ts).toLocaleString('zh-CN')}</small><p>${esc(c.text)}</p>`;
+      d.querySelector('.comment-del').onclick=()=>{
+        lsSet(LS_COMMENTS,lsGet(LS_COMMENTS).filter(x=>x.id!==c.id));render()};
+      box.appendChild(d)});
+  };
+  render();
+  $('#commentForm').addEventListener('submit',e=>{
+    e.preventDefault();
+    const v=$('#commentInput').value.trim();if(!v)return;
+    const list=lsGet(LS_COMMENTS);
+    list.unshift({id:Date.now(),key,text:v,ts:Date.now()});
+    lsSet(LS_COMMENTS,list.slice(0,500));
+    $('#commentInput').value='';render();toast('已发表');
+  });
+}
+$('#commentBtn').addEventListener('click',openComments);
+
+/* ---- 车载模式：大按钮 + 横屏 ---- */
+function syncCar(){
+  const t=currentToken&&tracks.get(currentToken);
+  $('#carTitle').textContent=t?t.song_name:'未在播放';
+  $('#carArtist').textContent=t?t.singers:'选择一首歌开始';
+  if(t)setCover($('#carCover'),t,true);
+  $('#carPlay').textContent=(!audio.paused&&!audio.ended)?'⏸':'▶';
+  const d=audio.duration||0;
+  $('#carProgressFill').style.width=(d?audio.currentTime/d*100:0)+'%';
+}
+async function openCar(){
+  $('#carMode').classList.add('open');
+  $('#carMode').setAttribute('aria-hidden','false');
+  syncCar();
+  try{await document.documentElement.requestFullscreen()}catch{}
+  try{await screen.orientation.lock('landscape')}catch{}
+  if(window.AndroidMedia&&AndroidMedia.setOrientation)AndroidMedia.setOrientation('landscape');
+}
+async function closeCar(){
+  $('#carMode').classList.remove('open');
+  $('#carMode').setAttribute('aria-hidden','true');
+  try{screen.orientation.unlock()}catch{}
+  try{if(document.fullscreenElement)await document.exitFullscreen()}catch{}
+  if(window.AndroidMedia&&AndroidMedia.setOrientation)AndroidMedia.setOrientation('portrait');
+}
+$('#playerCarBtn').addEventListener('click',openCar);
+$('#carModeBtn').addEventListener('click',openCar);
+$('#carExit').addEventListener('click',closeCar);
+$('#carPlay').addEventListener('click',()=>{togglePlay();setTimeout(syncCar,80)});
+$('#carPrev').addEventListener('click',()=>step(-1));
+$('#carNext').addEventListener('click',()=>step(1));
+audio.addEventListener('timeupdate',()=>{if($('#carMode').classList.contains('open'))syncCar()});
+audio.addEventListener('play',syncCar);audio.addEventListener('pause',syncCar);
+
+/* ---- 设置补全 ---- */
+const BREATHS=[{id:'soft',label:'柔和',min:.55,max:.8,dur:'13s'},
+ {id:'mid',label:'适中',min:.78,max:1,dur:'9s'},
+ {id:'strong',label:'明显',min:.9,max:1,dur:'6s'}];
+function applyBreath(id){
+  const b=BREATHS.find(x=>x.id===id)||BREATHS[1];
+  const r=document.documentElement.style;
+  r.setProperty('--breath-min',b.min);r.setProperty('--breath-max',b.max);
+  r.setProperty('--breath-dur',b.dur);
+  try{localStorage.setItem('shenggui_breath',b.id)}catch{}
+  document.querySelectorAll('#breathPicker .age-opt').forEach(x=>
+    x.classList.toggle('on',x.dataset.id===b.id));
+}
+(function(){
+  const wrap=$('#breathPicker');if(!wrap)return;
+  BREATHS.forEach(b=>{const el=document.createElement('button');el.type='button';
+    el.className='age-opt';el.dataset.id=b.id;
+    el.innerHTML=`<strong>${b.label}</strong><small>呼吸强度</small>`;
+    el.onclick=()=>{applyBreath(b.id);toast('呼吸强度：'+b.label)};wrap.appendChild(el)});
+  let saved='mid';try{saved=localStorage.getItem('shenggui_breath')||'mid'}catch{}
+  applyBreath(saved);
+})();
+(function(){
+  const wrap=$('#dlQualityPicker');if(!wrap)return;
+  let saved='high';try{saved=localStorage.getItem('shenggui_dl_quality')||'high'}catch{}
+  QUALITIES.forEach(q=>{const el=document.createElement('button');el.type='button';
+    el.className='age-opt'+(q.id===saved?' on':'');
+    el.innerHTML=`<strong>${q.label}</strong><small>${q.desc}</small>`;
+    el.onclick=()=>{try{localStorage.setItem('shenggui_dl_quality',q.id)}catch{}
+      wrap.querySelectorAll('.age-opt').forEach(x=>x.classList.toggle('on',x===el));
+      toast('下载音质：'+q.label)};wrap.appendChild(el)});
+})();
+let wifiOnly=(()=>{try{return localStorage.getItem('shenggui_wifi_dl')==='1'}catch{return false}})();
+function syncWifi(){$('#wifiDlSub').textContent=wifiOnly?'开':'关'}
+$('#wifiDlBtn').addEventListener('click',()=>{
+  wifiOnly=!wifiOnly;
+  try{localStorage.setItem('shenggui_wifi_dl',wifiOnly?'1':'0')}catch{}
+  syncWifi();toast('仅 WiFi 下载'+(wifiOnly?'已开':'已关'))});
+syncWifi();
+window.__wifiBlocksDownload=()=>{
+  if(!wifiOnly)return false;
+  const c=navigator.connection;
+  return !!(c&&(c.type==='cellular'||/^[23]g$/.test(c.effectiveType||'')))};
+async function refreshStorage(){
+  const el=$('#storageSub');if(!el)return;
+  try{
+    if(navigator.storage&&navigator.storage.estimate){
+      const e=await navigator.storage.estimate();
+      el.textContent=`约 ${(e.usage/1048576).toFixed(1)} MB（离线歌曲 ${lsGet('shenggui_offline_meta').length} 首）`;
+    }else el.textContent=`离线歌曲 ${lsGet('shenggui_offline_meta').length} 首`;
+  }catch{el.textContent='暂不可用'}
+}
+refreshStorage();
+$('#clearCacheBtn').addEventListener('click',async()=>{
+  try{
+    if('caches' in window){
+      const keys=await caches.keys();
+      await Promise.all(keys.filter(k=>k!==OFFLINE_CACHE).map(k=>caches.delete(k)));
+    }
+    toast('缓存已清理，收藏与记录保留');refreshStorage();
+  }catch{toast('清理失败')}
+});
+$('#clearOfflineBtn').addEventListener('click',async()=>{
+  try{
+    if('caches' in window)await caches.delete(OFFLINE_CACHE);
+    lsSet('shenggui_offline_meta',[]);
+    toast('离线歌曲已删除');renderMine();refreshStorage();
+  }catch{toast('删除失败')}
+});
+
+/* ---- APK 原生媒体桥：锁屏/通知栏控制（网页端无桥时静默） ---- */
+window.__nativeMediaAction=function(action){
+  if(action==='play'&&audio.paused)togglePlay();
+  else if(action==='pause'&&!audio.paused)togglePlay();
+  else if(action==='next')step(1);
+  else if(action==='prev')step(-1);
+  else if(action==='stop')audio.pause();
+};
+function pushNativeState(){
+  if(!window.AndroidMedia||!AndroidMedia.updateState)return;
+  const t=currentToken&&tracks.get(currentToken);
+  try{AndroidMedia.updateState(
+    t?t.song_name:'声轨',t?t.singers:'',
+    !audio.paused&&!audio.ended,
+    Math.round((audio.currentTime||0)*1000),
+    Math.round((audio.duration||0)*1000))}catch{}
+}
+audio.addEventListener('play',pushNativeState);
+audio.addEventListener('pause',pushNativeState);
+audio.addEventListener('loadedmetadata',pushNativeState);
+setInterval(pushNativeState,5000);

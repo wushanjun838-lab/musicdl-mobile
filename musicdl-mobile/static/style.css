@@ -1461,3 +1461,55 @@ body[data-view="home"] #results .card-name{font-size:15px;font-weight:450}
  border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(18px) saturate(150%)}
 .quick-card strong{display:block;font-size:16px;font-weight:550;margin-bottom:4px}
 .quick-card small{font-size:12px;color:var(--text-2);font-weight:300}
+
+/* v18 阶段4氛围 */
+:root{--breath-min:.78;--breath-max:1;--breath-dur:9s}
+.bg{animation:breathe var(--breath-dur) ease-in-out infinite alternate}
+@keyframes breathe{from{opacity:var(--breath-min);transform:scale(1)}to{opacity:var(--breath-max);transform:scale(1.06)}}
+.scene-row{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:4px 0 8px}
+.scene-card{min-height:86px;border-radius:18px;padding:14px 10px;text-align:left;color:var(--text);
+ background:linear-gradient(150deg,var(--sc1,rgba(255,255,255,.14)),rgba(255,255,255,.04));
+ border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(18px) saturate(150%)}
+.scene-card strong{display:block;font-size:16px;font-weight:600;margin-bottom:4px}
+.scene-card small{font-size:11px;color:var(--text-2);font-weight:300}
+.disc-title{font-size:26px;font-weight:400;letter-spacing:.04em;margin:6px 0 14px}
+.player-actions{flex-wrap:wrap;row-gap:6px}
+.player-actions button{flex:1 1 22%}
+.poster-sheet{max-height:88dvh;overflow-y:auto}
+.poster-lines{display:flex;flex-direction:column;gap:2px;max-height:34dvh;overflow-y:auto;margin-bottom:12px}
+.poster-line{min-height:42px;padding:8px 12px;border-radius:12px;text-align:left;font-size:15px;font-weight:350;color:var(--text-2)}
+.poster-line.on{background:rgba(255,255,255,.10);color:var(--text);border:1px solid var(--accent)}
+.poster-preview{display:block;width:min(68vw,300px);margin:10px auto;border-radius:18px;border:1px solid rgba(255,255,255,.25)}
+.poster-actions{display:flex;gap:10px;justify-content:center;margin:10px 0}
+.poster-save{display:inline-flex;align-items:center;text-decoration:none}
+.comment-form{display:flex;gap:10px;margin:14px 0}
+.comment-form input{flex:1;min-height:48px;padding:0 16px;border-radius:24px;color:var(--text);
+ background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.2);font-size:15px}
+.comment-item{padding:14px 2px;border-bottom:1px solid rgba(255,255,255,.08)}
+.comment-item p{font-size:15px;font-weight:350;line-height:1.55;margin:4px 0}
+.comment-item small{color:var(--text-3);font-size:12px}
+.comment-del{float:right;color:var(--text-3);font-size:13px;padding:6px}
+.car-mode{position:fixed;inset:0;z-index:80;display:none;flex-direction:column;align-items:center;justify-content:center;gap:22px;
+ padding:28px;background:radial-gradient(700px 520px at 88% -10%,var(--glow1),transparent 64%),radial-gradient(620px 520px at -14% 90%,var(--glow2),transparent 68%),linear-gradient(180deg,var(--base),#04070a)}
+.car-mode.open{display:flex}
+.car-exit{position:absolute;top:calc(var(--safe-t) + 16px);right:20px;min-height:52px;padding:0 22px;border-radius:26px;
+ font-size:17px;color:var(--text);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.28)}
+.car-cover{width:min(46vw,300px);aspect-ratio:1;border-radius:28px;overflow:hidden;display:grid;place-items:center;
+ background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.3);box-shadow:0 30px 70px rgba(0,0,0,.6)}
+.car-cover img{width:100%;height:100%;object-fit:cover}
+.car-meta{text-align:center;max-width:92vw}
+.car-meta h2{font-size:38px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.car-meta p{font-size:22px;color:var(--text-2);margin-top:6px}
+.car-progress{width:min(760px,92vw);height:8px;border-radius:4px;background:rgba(255,255,255,.16);overflow:hidden}
+.car-progress i{display:block;height:100%;width:0;background:var(--accent-grad);border-radius:4px}
+.car-controls{display:flex;align-items:center;gap:34px}
+.car-controls button{width:104px;height:104px;border-radius:50%;font-size:44px;color:var(--text);
+ background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.3);backdrop-filter:blur(20px)}
+.car-controls .car-play{width:140px;height:140px;font-size:58px;background:var(--accent-grad);color:#14100a;border:none}
+@media (orientation:landscape) and (max-height:520px){
+ .car-mode{flex-direction:row;flex-wrap:wrap;gap:14px 34px;padding:18px 34px}
+ .car-cover{width:min(38vh,220px)}
+ .car-meta{text-align:left;max-width:44vw}.car-meta h2{font-size:32px}
+ .car-controls button{width:84px;height:84px;font-size:36px}
+ .car-controls .car-play{width:112px;height:112px;font-size:46px}
+}
