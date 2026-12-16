@@ -670,7 +670,7 @@ function flipCover(fromEl, toRect, done) {
   const anim = clone.animate([
     { transform: 'translate(0,0) scale(1,1)', borderRadius: '14px' },
     { transform: `translate(${dx}px,${dy}px) scale(${sx},${sy})`, borderRadius: '24px' },
-  ], { duration: 340, easing: 'cubic-bezier(.32,.72,.24,1)' });
+  ], { duration: 420, easing: 'cubic-bezier(.32,.72,.24,1)' });
   anim.onfinish = () => { clone.remove(); if (done) done(); };
 }
 function openPlayer() {
@@ -2391,7 +2391,7 @@ function toast(msg){const el=$('#toast');el.textContent=msg;el.classList.add('sh
     if(!seen)ob.hidden=false;},1200);
   const track=$('#obTrack');let page=0;
   const syncOb=()=>{document.querySelectorAll('#obIndicator i').forEach((d,i)=>d.classList.toggle('on',i===page));
-    $('#obSignin').hidden=page!==2;$('#obContinue').innerHTML='Continue <span aria-hidden="true">›</span>';};
+    $('#obSignin').hidden=page!==2;$('#obContinue').innerHTML='继续 <span aria-hidden="true">›</span>';};
   track.addEventListener('scroll',()=>{page=Math.round(track.scrollLeft/track.clientWidth);syncOb()},{passive:true});
   const finishOb=()=>{try{localStorage.setItem('shenggui_onboarded','1')}catch{}ob.hidden=true};
   const openAuth=()=>{$('#authBackdrop').hidden=false;const s=$('#authSheet');
@@ -2526,3 +2526,8 @@ $('#playerCloseBtn').addEventListener('click',()=>$('#bottomNav').classList.remo
 document.querySelector('.nav-item[data-view="library"]').addEventListener('click',()=>{
   setTimeout(()=>document.querySelector('#libraryTabs button[data-ltab="playlists"]').click(),30)});
 document.querySelector('.nav-item[data-view="mine"]').addEventListener('click',()=>setTimeout(renderRecentGrid,30));
+
+/* v24 切页 180ms cross-fade */
+(function(){const _sv=switchView;switchView=function(view){_sv(view);
+  const w=document.querySelector('#resultsWrap');if(!w)return;
+  w.classList.remove('view-in');void w.offsetWidth;w.classList.add('view-in');};})();
