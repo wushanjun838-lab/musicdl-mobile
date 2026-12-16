@@ -421,3 +421,128 @@ body:not(.is-playing) .card.playing::after,body:not(.is-playing) .big-cover.play
 .dl-sheet{transition:transform .42s var(--spring),visibility .42s,max-height .42s var(--spring)}
 .dl-sheet.dragging{transition:none}
 .dl-sheet.full{max-height:92dvh;height:92dvh}
+
+/* ================= 暖色玻璃卡片主题（参考图：琥珀光晕+大圆角玻璃+胶囊分段+悬浮导航） ================= */
+:root{--bg:#1b120e;--radius:24px;--nav-h:68px}
+.bg{background:
+  radial-gradient(620px 500px at 88% -8%,rgba(255,140,40,.42),transparent 66%),
+  radial-gradient(540px 460px at -10% 22%,rgba(255,90,90,.26),transparent 68%),
+  radial-gradient(580px 500px at 105% 78%,rgba(255,170,60,.30),transparent 68%),
+  radial-gradient(520px 440px at 8% 108%,rgba(180,80,120,.24),transparent 68%),
+  linear-gradient(180deg,#241610,#17100d 55%,#120c0a)}
+.player-inner{background:
+  radial-gradient(620px 500px at 88% -8%,rgba(255,140,40,.40),transparent 66%),
+  radial-gradient(540px 460px at -10% 30%,rgba(255,90,90,.24),transparent 68%),
+  radial-gradient(580px 500px at 105% 95%,rgba(255,170,60,.28),transparent 68%),
+  linear-gradient(180deg,#241610,#17100d 60%,#120c0a)}
+.topbar{border-radius:26px;background:rgba(255,214,170,.09)}
+.icon-btn{border-radius:16px}
+.search{border-radius:22px}
+.search button{border-radius:16px}
+.chip{border-radius:999px}
+.chip.on{background:rgba(255,255,255,.94);color:#2a1a10;font-weight:700}
+.chip.on .dot{background:#ff7a3c;box-shadow:0 0 8px rgba(255,122,60,.8)}
+.card{border-radius:24px;padding:12px 10px 12px 12px;background:rgba(255,220,185,.08)}
+.card-cover{width:60px;height:60px;border-radius:18px}
+.card-btn{width:40px}
+.card-btn.fav{color:rgba(255,255,255,.65)}
+.card-btn.fav.on{color:#ff6b8a}
+.results-wrap{padding-bottom:calc(var(--mini-h) + var(--nav-h) + var(--safe-b) + 34px)}
+.mini-player{bottom:calc(var(--safe-b) + var(--nav-h) + 18px);border-radius:26px;
+  background:rgba(60,36,24,.42)}
+.big-cover{border-radius:32px}
+.lyrics{border-radius:24px}
+.dl-sheet{background:
+  radial-gradient(420px 300px at 90% 0%,rgba(255,140,40,.30),transparent 70%),
+  radial-gradient(420px 320px at 0% 100%,rgba(255,90,90,.20),transparent 70%),
+  rgba(38,24,18,.66);border-radius:30px 30px 0 0}
+.dl-item{border-radius:20px}
+.toast{bottom:calc(var(--mini-h) + var(--nav-h) + var(--safe-b) + 34px);border-radius:18px;
+  background:rgba(58,36,24,.78)}
+
+/* 分类胶囊分段器：选中白色实心胶囊 */
+.catbar{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 12px;scrollbar-width:none;
+  -webkit-overflow-scrolling:touch}
+.catbar::-webkit-scrollbar{display:none}
+.cat{flex:none;min-height:44px;padding:0 20px;border-radius:999px;font-size:15px;
+  color:var(--text-2);background:rgba(255,220,185,.09);position:relative;
+  box-shadow:var(--inset-hi),0 6px 18px rgba(0,0,0,.22)}
+.cat.on{background:rgba(255,255,255,.96);color:#2a1a10;font-weight:700;
+  box-shadow:0 8px 22px rgba(255,150,70,.35)}
+
+/* 首页大小玻璃卡片混排 */
+.hero-card{position:relative;display:block;width:100%;text-align:left;border-radius:30px;
+  padding:24px 22px 22px;margin:4px 0 14px;overflow:hidden;color:var(--text);
+  background:
+    radial-gradient(340px 220px at 92% 0%,rgba(255,190,110,.55),transparent 70%),
+    linear-gradient(135deg,rgba(255,140,60,.34),rgba(255,90,110,.22) 60%,rgba(255,220,185,.10));
+  box-shadow:var(--inset-hi),0 18px 40px rgba(0,0,0,.34);
+  backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%)}
+.hero-card::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;
+  background:linear-gradient(180deg,rgba(255,255,255,.65),rgba(255,255,255,.12));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+.hero-kicker{display:block;font-size:12px;letter-spacing:.22em;color:rgba(255,235,215,.85)}
+.hero-title{display:block;font-size:30px;font-weight:800;margin:8px 0 6px;letter-spacing:.02em}
+.hero-sub{display:block;font-size:13px;color:var(--text-2)}
+.hero-play{position:absolute;right:20px;bottom:20px;width:52px;height:52px;border-radius:50%;
+  display:grid;place-items:center;background:rgba(255,255,255,.95);color:#2a1a10;
+  box-shadow:0 10px 24px rgba(0,0,0,.32)}
+.tile-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:6px}
+.tile{position:relative;text-align:left;border-radius:26px;padding:18px 16px;min-height:104px;
+  color:var(--text);overflow:hidden;background:rgba(255,220,185,.09);
+  box-shadow:var(--inset-hi),0 12px 28px rgba(0,0,0,.26)}
+.tile::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;
+  background:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,.10));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+.tile .tile-glow{position:absolute;width:120px;height:120px;border-radius:50%;
+  right:-36px;top:-44px;filter:blur(18px);opacity:.5;pointer-events:none}
+.tile h3{position:relative;font-size:18px;font-weight:700}
+.tile p{position:relative;font-size:12px;color:var(--text-2);margin-top:6px;line-height:1.5}
+.section-title{font-size:18px;font-weight:700;margin:20px 4px 12px;letter-spacing:.02em}
+
+/* 我的页卡片 */
+.mine-card{position:relative;border-radius:26px;padding:18px;margin-bottom:4px;
+  background:rgba(255,220,185,.09);box-shadow:var(--inset-hi),0 12px 28px rgba(0,0,0,.26)}
+.profile-card{display:flex;align-items:center;gap:16px;margin-top:4px;
+  background:radial-gradient(300px 180px at 95% 0%,rgba(255,180,100,.42),transparent 70%),
+  rgba(255,220,185,.10)}
+.avatar{width:60px;height:60px;flex:none;border-radius:50%;display:grid;place-items:center;
+  font-size:26px;background:var(--accent-grad);color:#2a1a10;
+  box-shadow:var(--inset-hi),0 10px 24px rgba(255,130,70,.4)}
+.profile-text h2{font-size:20px}
+.profile-text p{font-size:13px;color:var(--text-2);margin-top:4px}
+.mine-empty{font-size:13px;color:var(--text-3);padding:2px 6px 6px;line-height:1.6}
+.mine-row{display:flex;align-items:center;justify-content:space-between;width:100%;
+  color:var(--text);font-size:16px;text-align:left;min-height:64px}
+.mine-row-sub{font-size:13px;color:var(--text-2)}
+.settings-card{padding:6px 18px}
+.setting-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;
+  min-height:54px;color:var(--text);font-size:15px;text-align:left;
+  border-bottom:1px solid rgba(255,255,255,.09)}
+.setting-row:last-child{border-bottom:none}
+.setting-row.danger{color:#ff9d9d}
+.setting-sub{font-size:13px;color:var(--text-3)}
+
+/* 底部悬浮玻璃导航胶囊 */
+.bottom-nav{position:fixed;z-index:6;left:50%;transform:translateX(-50%);
+  bottom:calc(var(--safe-b) + 10px);
+  width:min(calc(100% - 36px),calc(var(--max-w) - 36px));height:var(--nav-h);
+  display:flex;align-items:center;gap:6px;padding:8px;border-radius:999px;
+  background:rgba(58,36,24,.46);
+  box-shadow:var(--inset-hi),0 18px 42px rgba(0,0,0,.42);
+  backdrop-filter:blur(26px) saturate(170%);-webkit-backdrop-filter:blur(26px) saturate(170%)}
+.bottom-nav::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;
+  background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,.12));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+.nav-item{flex:1;height:52px;border-radius:999px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:2px;color:var(--text-2);font-size:11px;
+  transition:background .25s ease,color .25s ease,transform .28s var(--spring)}
+.nav-item.on{background:rgba(255,255,255,.95);color:#2a1a10;font-weight:700;
+  box-shadow:0 8px 20px rgba(255,150,70,.32)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .bottom-nav{background:rgba(48,30,20,.96)}
+  .mini-player{background:rgba(48,30,20,.96)}
+}

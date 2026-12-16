@@ -14,6 +14,7 @@ function haptic() { if (!REDUCED_MOTION && navigator.vibrate) { try { navigator.
 
 const ICON_PLAY = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>';
+const ICON_HEART = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M12 20.5C6 16.5 3 13.3 3 9.6 3 6.9 5 5 7.5 5c1.8 0 3.4 1 4.5 2.6C13.1 6 14.7 5 16.5 5 19 5 21 6.9 21 9.6c0 3.7-3 6.9-9 10.9z" fill="currentColor"/></svg>';
 const ICON_DL = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3v11m0 0l-4.5-4.5M12 14l4.5-4.5M4.5 19.5h15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -22,9 +23,11 @@ const FALLBACK_SOURCES = [
   { id: 'KuwoMusicClient', label: '酷我音乐', default: true },
   { id: 'QQMusicClient', label: 'QQ音乐', default: true },
   { id: 'BodianMusicClient', label: '波点音乐', default: true },
-  { id: 'FiveSingMusicClient', label: '5sing', default: false },
+  { id: 'FiveSingMusicClient', label: '5sing', default: true },
   { id: 'MiguMusicClient', label: '咪咕音乐', default: false },
   { id: 'NeteaseMusicClient', label: '网易云音乐', default: false },
+  { id: 'StreetVoiceMusicClient', label: '街声', default: false },
+  { id: 'JamendoMusicClient', label: 'Jamendo', default: false },
 ];
 
 /* ---------------- 访问密码（后端设了 MUSICDL_ACCESS_PASSWORD 时） ---------------- */
@@ -104,8 +107,8 @@ const sourceLabel = (id) => {
 /* ---------------- 搜索（SSE 逐条） ---------------- */
 $('#searchForm').addEventListener('submit', (e) => { e.preventDefault(); runSearch(); });
 
-function runSearch() {
-  const q = $('#searchInput').value.trim();
+function runSearch(keyword) {
+  const q = (keyword || $('#searchInput').value).trim();
   if (!q) { toast('先输入歌曲或艺人名称'); $('#searchInput').focus(); return; }
   if (searchES) { searchES.close(); searchES = null; }
   $('#searchInput').blur();
@@ -184,7 +187,7 @@ function setStatus(busy, text) {
 }
 
 /* ---------------- 结果卡片 ---------------- */
-function addCard(t) {
+function addCard(t, container) {
   const li = document.createElement('li');
   li.className = 'card' + (t.token === currentToken ? ' playing' : '');
   if (!REDUCED_MOTION) li.style.animationDelay = `${Math.min(searchCardIndex % 8, 7) * 50}ms`;
@@ -209,6 +212,7 @@ function addCard(t) {
     </div>
     <div class="card-actions">
       <button class="card-btn play" type="button" aria-label="播放 ${esc(t.song_name)}">${t.token === currentToken && !audio.paused ? ICON_PAUSE : ICON_PLAY}</button>
+      <button class="card-btn fav${isFav(t) ? ' on' : ''}" type="button" aria-label="收藏 ${esc(t.song_name)}">${ICON_HEART}</button>
       <button class="card-btn dl" type="button" aria-label="下载 ${esc(t.song_name)}">${ICON_DL}</button>
     </div>`;
   const img = li.querySelector('img');
@@ -232,7 +236,12 @@ function addCard(t) {
     e.stopPropagation();
     startDownload(t.token, e.currentTarget);
   });
-  $('#results').appendChild(li);
+  li.querySelector('.card-btn.fav').addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleFav(t);
+    e.currentTarget.classList.toggle('on', isFav(t));
+  });
+  (container || $('#results')).appendChild(li);
 }
 
 function syncCards() {
@@ -279,6 +288,7 @@ function play(token) {
   $('#curTime').textContent = '0:00';
   $('#durTime').textContent = t.duration || '0:00';
   syncCards();
+  recordHistory(t);
   updateMediaSession(t);
   loadLyrics(token);
 }
@@ -752,4 +762,138 @@ document.addEventListener('keydown', (e) => {
   head.addEventListener('pointercancel', end);
 })();
 
-loadSources();
+
+/* ---------------- App 结构：首页 / 搜索 / 我的 ---------------- */
+const CATEGORIES = [
+  { label: '推荐', q: '热门歌曲' },
+  { label: '排行榜', q: '排行榜热歌' },
+  { label: '新歌', q: '新歌' },
+  { label: '经典', q: '经典老歌' },
+  { label: '伤感', q: '伤感情歌' },
+  { label: '抖音热歌', q: '抖音热歌' },
+  { label: '周杰伦', q: '周杰伦' },
+  { label: '治愈', q: '治愈系歌曲' },
+];
+const TILES = [
+  { title: '周杰伦', sub: '晴天 · 稻香 · 夜曲', q: '周杰伦', glow: 'rgba(255,150,60,.85)' },
+  { title: '经典老歌', sub: '岁月里的旋律', q: '经典老歌', glow: 'rgba(255,90,110,.8)' },
+  { title: '抖音热歌', sub: '刷屏神曲合集', q: '抖音热歌', glow: 'rgba(255,190,90,.85)' },
+  { title: '伤感情歌', sub: '深夜单曲循环', q: '伤感情歌', glow: 'rgba(190,110,200,.8)' },
+];
+let currentView = 'home';
+
+function switchView(view) {
+  currentView = view;
+  document.querySelectorAll('.nav-item').forEach((b) => {
+    const on = b.dataset.view === view;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  $('#catbar').hidden = view !== 'home';
+  $('#homeHero').hidden = view !== 'home';
+  $('#searchHead').hidden = view !== 'search';
+  $('#mineSection').hidden = view !== 'mine';
+  $('#results').hidden = view === 'mine';
+  $('#placeholder').hidden = true;
+  if (view === 'mine') renderMine();
+  if (view === 'search') setTimeout(() => $('#searchInput').focus(), 60);
+  $('#resultsWrap').scrollTop = 0;
+}
+
+function selectCategory(cat, btn) {
+  document.querySelectorAll('.cat').forEach((b) => b.classList.toggle('on', b === btn));
+  $('#homeSectionTitle').textContent = cat.label === '推荐' ? '为你推荐' : cat.label;
+  runSearch(cat.q);
+}
+
+/* 本地存储：最近播放 / 收藏（APK WebView DOM storage 同样可用） */
+const LS_HISTORY = 'shenggui_history';
+const LS_FAVS = 'shenggui_favs';
+const lsGet = (k) => { try { return JSON.parse(localStorage.getItem(k)) || []; } catch { return []; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 存储满时忽略 */ } };
+const trackKey = (t) => `${t.source}|${t.song_name}|${t.singers}`;
+const slimTrack = (t) => ({
+  token: t.token, source: t.source, source_label: t.source_label,
+  song_name: t.song_name, singers: t.singers, album: t.album, ext: t.ext,
+  file_size: t.file_size, duration: t.duration, cover_url: t.cover_url,
+  has_lyric: t.has_lyric, lossless: t.lossless,
+});
+function recordHistory(t) {
+  const list = lsGet(LS_HISTORY).filter((x) => trackKey(x) !== trackKey(t));
+  list.unshift(slimTrack(t));
+  lsSet(LS_HISTORY, list.slice(0, 50));
+}
+const isFav = (t) => lsGet(LS_FAVS).some((x) => trackKey(x) === trackKey(t));
+function toggleFav(t) {
+  const list = lsGet(LS_FAVS);
+  const i = list.findIndex((x) => trackKey(x) === trackKey(t));
+  if (i >= 0) { list.splice(i, 1); toast('已取消收藏'); }
+  else { list.unshift(slimTrack(t)); toast('已收藏到「我的」'); }
+  lsSet(LS_FAVS, list.slice(0, 200));
+  haptic();
+}
+
+function renderMineList(el, emptyEl, items) {
+  el.innerHTML = '';
+  emptyEl.hidden = items.length > 0;
+  items.forEach((t) => {
+    tracks.set(t.token, t);
+    addCard(t, el);
+  });
+}
+function renderMine() {
+  const history = lsGet(LS_HISTORY);
+  const favs = lsGet(LS_FAVS);
+  renderMineList($('#historyList'), $('#historyEmpty'), history);
+  renderMineList($('#favList'), $('#favEmpty'), favs);
+  $('#mineSummary').textContent =
+    `最近播放 ${history.length} 首 · 收藏 ${favs.length} 首（保存在本机）`;
+  $('#mineDlSub').textContent = dlTotal ? `已有 ${dlTotal} 个下载任务` : '查看进度与保存到本地';
+}
+
+async function initApp() {
+  // 分类胶囊
+  const catbar = $('#catbar');
+  CATEGORIES.forEach((cat, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cat' + (i === 0 ? ' on' : '');
+    b.textContent = cat.label;
+    b.addEventListener('click', () => selectCategory(cat, b));
+    catbar.appendChild(b);
+  });
+  // 首页瓷砖卡
+  const grid = $('#tileGrid');
+  TILES.forEach((tile) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tile';
+    b.innerHTML = `<span class="tile-glow" style="background:${tile.glow}"></span>
+      <h3>${esc(tile.title)}</h3><p>${esc(tile.sub)}</p>`;
+    b.addEventListener('click', () => {
+      document.querySelectorAll('.cat').forEach((c) =>
+        c.classList.toggle('on', c.textContent === tile.title));
+      $('#homeSectionTitle').textContent = tile.title;
+      runSearch(tile.q);
+    });
+    grid.appendChild(b);
+  });
+  $('#heroCard').addEventListener('click', () => runSearch('热门歌曲'));
+  document.querySelectorAll('.nav-item').forEach((b) =>
+    b.addEventListener('click', () => { haptic(); switchView(b.dataset.view); }));
+  $('#mineDlBtn').addEventListener('click', openDownloads);
+  $('#mineSourcesBtn').addEventListener('click', () => switchView('search'));
+  $('#clearDataBtn').addEventListener('click', () => {
+    lsSet(LS_HISTORY, []); lsSet(LS_FAVS, []);
+    renderMine(); toast('已清除播放记录与收藏');
+  });
+  $('#logoutBtn').addEventListener('click', async () => {
+    try { await fetch('/api/logout', { method: 'POST' }); } catch { /* 忽略 */ }
+    location.reload();
+  });
+  switchView('home');
+  await loadSources();
+  runSearch('热门歌曲'); // 首页推荐流（后端有缓存，二次打开秒出）
+}
+
+initApp();

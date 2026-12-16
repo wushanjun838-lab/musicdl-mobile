@@ -71,14 +71,22 @@ SUPPORTED_SOURCES = {
     'KuwoMusicClient':    {'label': '酷我音乐', 'short': 'Kuwo',    'default': True},
     'QQMusicClient':      {'label': 'QQ音乐',   'short': 'QQ',      'default': True},
     'BodianMusicClient':  {'label': '波点音乐', 'short': 'Bodian',  'default': True},
-    'FiveSingMusicClient': {'label': '5sing',   'short': 'FiveSing', 'default': False},
+    'FiveSingMusicClient': {'label': '5sing',   'short': 'FiveSing', 'default': True},
     'MiguMusicClient':    {'label': '咪咕音乐', 'short': 'Migu',    'default': False},
     'NeteaseMusicClient': {'label': '网易云音乐', 'short': 'Netease', 'default': False},
+    # 2026-12-16 实测有结果的可选源（独立/海外曲库，默认关，需要时手动开）；
+    # 酷狗/千千/汽水实测 0 条、JOOX 22s 才出 1 条，均未接入。
+    'StreetVoiceMusicClient': {'label': '街声', 'short': 'StreetVoice', 'default': False},
+    'JamendoMusicClient':     {'label': 'Jamendo', 'short': 'Jamendo', 'default': False},
 }
 SOURCE_ORDER = list(SUPPORTED_SOURCES.keys())
 
-SEARCH_SIZE_PER_SOURCE = int(os.environ.get('MUSICDL_SEARCH_SIZE', '5'))
-PER_SOURCE_TIMEOUT = int(os.environ.get('MUSICDL_SOURCE_TIMEOUT', '25'))
+SEARCH_SIZE_PER_SOURCE = int(os.environ.get('MUSICDL_SEARCH_SIZE', '10'))
+# 每页条数调小 => _constructsearchurls 生成多页，search_stream 并行跑各页，
+# 等效于逐首并行解析下载链接（musicdl 单页内是串行逐首试解析接口，是慢的主因）。
+SEARCH_PAGE_SIZE = int(os.environ.get('MUSICDL_PAGE_SIZE', '2'))
+PER_SOURCE_TIMEOUT = int(os.environ.get('MUSICDL_SOURCE_TIMEOUT', '20'))
+SEARCH_CACHE_TTL = int(os.environ.get('MUSICDL_SEARCH_CACHE_TTL', '600'))
 RESULT_EXT_TO_MIME = {
     'mp3': 'audio/mpeg', 'flac': 'audio/flac', 'wav': 'audio/wav',
     'm4a': 'audio/mp4', 'aac': 'audio/aac', 'ape': 'audio/x-ape', 'ogg': 'audio/ogg',
@@ -91,7 +99,7 @@ RESULT_EXT_TO_MIME = {
 # 不走 musicdl.MusicClient：它会 import 全部几十个源（av / yt-dlp /
 # nodejs-wheel / pywidevine 等大依赖全被拉入，云端构建磁盘不够）。
 # 这里用 stub 包绕开 musicdl/modules/sources 的 __init__ 注册表，
-# 只 import 本项目启用的 6 个源模块；某个源缺依赖时只报该源错误，
+# 只 import 本项目启用的源模块；某个源缺依赖时只报该源错误，
 # 不影响其他源和服务启动。部署依赖见本目录 requirements.txt（精简版）。
 # ---------------------------------------------------------------------------
 _SOURCE_MODULES = {
@@ -101,6 +109,8 @@ _SOURCE_MODULES = {
     'FiveSingMusicClient': 'fivesing',
     'MiguMusicClient': 'migu',
     'NeteaseMusicClient': 'netease',
+    'StreetVoiceMusicClient': 'streetvoice',
+    'JamendoMusicClient': 'jamendo',
 }
 
 
@@ -164,6 +174,8 @@ class ClientManager:
             'musicdl.modules.sources.' + _SOURCE_MODULES[source])
         cls = getattr(module, source)
         return cls(search_size_per_source=SEARCH_SIZE_PER_SOURCE,
+                   search_size_per_page=SEARCH_PAGE_SIZE,
+                   max_retries=1,
                    disable_print=True,
                    work_dir=os.path.join(HERE, 'musicdl_outputs'))
 
@@ -256,12 +268,67 @@ def _track_payload(song_info, token):
 # ---------------------------------------------------------------------------
 # streaming search: drive musicdl per result, emit each track as it resolves
 # ---------------------------------------------------------------------------
+# 同关键词+同源组合短期缓存：二次搜索（首页分类来回切换很常见）秒出。
+# 缓存的是已解析的 payload（含 token，REGISTRY 里仍可播放/下载）；
+# TTL 默认 10 分钟，避免上游直链过期后还给用户。
+_SEARCH_CACHE = {}
+_SEARCH_CACHE_LOCK = threading.Lock()
+
+
+def _cache_get(keyword, sources):
+    key = (keyword.strip().lower(), tuple(sources))
+    with _SEARCH_CACHE_LOCK:
+        hit = _SEARCH_CACHE.get(key)
+        if hit and time.time() - hit[0] < SEARCH_CACHE_TTL:
+            return hit[1]
+        _SEARCH_CACHE.pop(key, None)
+    return None
+
+
+def _cache_put(keyword, sources, payloads):
+    if not payloads:
+        return
+    key = (keyword.strip().lower(), tuple(sources))
+    with _SEARCH_CACHE_LOCK:
+        if len(_SEARCH_CACHE) > 64:
+            oldest = min(_SEARCH_CACHE, key=lambda k: _SEARCH_CACHE[k][0])
+            _SEARCH_CACHE.pop(oldest, None)
+        _SEARCH_CACHE[key] = (time.time(), payloads)
+
+
 def search_stream(keyword, sources):
     '''Generator yielding SSE messages. Every source runs concurrently; each
     resolved track is pushed the moment musicdl appends it to its result list.'''
     if MOCK_MODE:
         yield from _mock_search_stream(keyword, sources)
         return
+    valid_sources = [s for s in SOURCE_ORDER if s in sources]
+    cached = _cache_get(keyword, valid_sources)
+    if cached is not None:
+        for source in valid_sources:
+            yield (f'event: source_start\ndata: '
+                   f'{json.dumps({"source": source, "label": SUPPORTED_SOURCES[source]["label"]}, ensure_ascii=False)}\n\n')
+        for payload in cached:
+            yield f'event: result\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n'
+        for source in valid_sources:
+            n = sum(1 for p in cached
+                    if p.get('source') == SUPPORTED_SOURCES[source]['short'])
+            yield (f'event: source_done\ndata: '
+                   f'{json.dumps({"source": source, "count": n, "timed_out": False, "cached": True}, ensure_ascii=False)}\n\n')
+        yield f'event: done\ndata: {{"count": {len(cached)}}}\n\n'
+        return
+    collected = []
+    for msg in _search_stream_live(keyword, sources):
+        if msg.startswith('event: result'):
+            try:
+                collected.append(json.loads(msg.split('data: ', 1)[1]))
+            except Exception:
+                pass
+        yield msg
+    _cache_put(keyword, valid_sources, collected)
+
+
+def _search_stream_live(keyword, sources):
     out = queue.Queue()
     seen_identifiers = set()
     seen_lock = threading.Lock()
@@ -338,10 +405,20 @@ def search_stream(keyword, sources):
         threading.Thread(target=run_source, args=(source,), daemon=True).start()
 
     total = 0
+    started = time.time()
     while True:
-        msg = out.get()
+        try:
+            msg = out.get(timeout=0.5)
+        except queue.Empty:
+            msg = ''
+        # 早停：结果已够多且等了够久，不再被最慢的源拖满超时；
+            # 后台线程是 daemon，迟到结果直接丢弃。
+        if total >= 12 and time.time() - started > 12:
+            break
         if msg is None:
             break
+        if not msg:
+            continue
         if msg.startswith('event: result'):
             total += 1
         yield msg
@@ -367,11 +444,15 @@ def _drain(buckets, cursors, source, seen, lock, emit):
             song_info = bucket[cursors[i]]
             cursors[i] += 1
             try:
-                ident = str(getattr(song_info, 'identifier', None))
+                raw_ident = getattr(song_info, 'identifier', None)
+                # 按源隔离 id（不同源数字 id 可能撞车）；无 id 的不去重，
+                # 避免 identifier=None 把后续不同版本全误杀。
+                ident = (source, str(raw_ident)) if raw_ident else None
                 with lock:
-                    if ident in seen:
-                        continue
-                    seen.add(ident)
+                    if ident is not None:
+                        if ident in seen:
+                            continue
+                        seen.add(ident)
                 token = REGISTRY.add(song_info, source)
                 emit('result', _track_payload(song_info, token))
                 emitted += 1
@@ -567,6 +648,13 @@ def api_login():
     # max_age 10 年：浏览器实际上限约 400 天，效果即长期免输
     resp.set_cookie(AUTH_COOKIE, _auth_cookie_value(), max_age=10 * 365 * 24 * 3600,
                     httponly=True, samesite='Lax', secure=secure, path='/')
+    return resp
+
+
+@app.route('/api/logout', methods=['POST'])
+def api_logout():
+    resp = jsonify({'ok': True})
+    resp.delete_cookie(AUTH_COOKIE, path='/')
     return resp
 
 
@@ -770,4 +858,14 @@ if __name__ == '__main__':
     print(f'\n  声轨 · musicdl 手机版{mode}')
     print(f'  本机访问:   http://127.0.0.1:{port}')
     print(f'  手机访问:   http://<电脑局域网IP>:{port}（与电脑同一 Wi-Fi）\n')
+    if not MOCK_MODE:
+        # 预热默认源 client（import+建 session 较慢），首搜不用等冷启动
+        def _prewarm():
+            for sid in SOURCE_ORDER:
+                if SUPPORTED_SOURCES[sid]['default']:
+                    try:
+                        MANAGER.client(sid)
+                    except Exception:
+                        pass
+        threading.Thread(target=_prewarm, daemon=True).start()
     app.run(host=host, port=port, threaded=True, debug=False)

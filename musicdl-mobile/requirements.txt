@@ -1,7 +1,7 @@
 # musicdl 手机版部署依赖（精简版，云端构建用这一个文件即可）：
 #   pip install --no-cache-dir -r musicdl-mobile/requirements.txt
 #
-# 后端只 import 启用的 6 个源（酷我/QQ/波点/5sing/咪咕/网易云），
+# 后端只 import 启用的源（酷我/QQ/波点/5sing/咪咕/网易云），
 # 不走 musicdl 全源注册表，因此不需要原仓库 requirements.txt 里的
 # av / nodejs-wheel / yt-dlp / pywidevine / curl-cffi / lxml / aigpy /
 # ytmusicapi / websocket-client 等大包（云端免费额度磁盘装不下）。
@@ -12,7 +12,7 @@ flask>=3.0
 requests>=2.32.5,<3
 
 # 启用源及其传递 import（musicdl/modules/sources/{base,kuwo,qq,bodian,
-# fivesing,migu,netease}.py 与 modules/utils/*）
+# fivesing,migu,netease,streetvoice,jamendo}.py 与 modules/utils/*，均为已有依赖）
 rich>=14.3.3,<15
 fake-useragent>=2.2.0,<3
 pathvalidate>=3.3.1,<4

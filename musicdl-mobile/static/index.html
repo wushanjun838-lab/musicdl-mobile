@@ -35,6 +35,9 @@
     </div>
   </header>
 
+  <nav class="catbar" id="catbar" aria-label="分类"></nav>
+
+  <div id="searchHead" hidden>
   <form class="search" id="searchForm" autocomplete="off" role="search">
     <svg class="search-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><line x1="16.5" y1="16.5" x2="21" y2="21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     <input id="searchInput" type="search" enterkeyhint="search" placeholder="搜索歌曲、艺人…" aria-label="搜索歌曲或艺人">
@@ -45,8 +48,42 @@
     <div class="chips" id="chips" role="group" aria-label="音乐源"></div>
     <p class="search-status" id="searchStatus" aria-live="polite"></p>
   </div>
+  </div>
 
   <main class="results-wrap" id="resultsWrap">
+    <section id="homeHero">
+      <button class="hero-card" id="heroCard" type="button" data-q="热门歌曲">
+        <span class="hero-kicker">今日推荐</span>
+        <span class="hero-title">热门歌曲</span>
+        <span class="hero-sub">点开听听大家都在听什么</span>
+        <span class="hero-play" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span>
+      </button>
+      <div class="tile-grid" id="tileGrid"></div>
+      <h2 class="section-title" id="homeSectionTitle">为你推荐</h2>
+    </section>
+    <section id="mineSection" hidden>
+      <div class="mine-card profile-card">
+        <div class="avatar" aria-hidden="true">♪</div>
+        <div class="profile-text"><h2>我的声轨</h2><p id="mineSummary">收藏与播放记录保存在本机</p></div>
+      </div>
+      <h2 class="section-title">最近播放</h2>
+      <ul class="results" id="historyList"></ul>
+      <p class="mine-empty" id="historyEmpty">还没有播放记录，听一首歌就会出现在这里。</p>
+      <h2 class="section-title">我的收藏</h2>
+      <ul class="results" id="favList"></ul>
+      <p class="mine-empty" id="favEmpty">点歌曲卡片上的爱心即可收藏。</p>
+      <h2 class="section-title">我的下载</h2>
+      <button class="mine-card mine-row" id="mineDlBtn" type="button">
+        <span>下载列表</span><span class="mine-row-sub" id="mineDlSub">查看进度与保存到本地</span>
+      </button>
+      <h2 class="section-title">设置</h2>
+      <div class="mine-card settings-card">
+        <button class="setting-row" id="mineSourcesBtn" type="button"><span>音乐源开关</span><span class="setting-sub">在搜索页顶部切换</span></button>
+        <div class="setting-row static"><span>访问密码</span><span class="setting-sub">输入一次长期记住</span></div>
+        <button class="setting-row" id="clearDataBtn" type="button"><span>清除播放记录与收藏</span></button>
+        <button class="setting-row danger" id="logoutBtn" type="button"><span>退出登录</span></button>
+      </div>
+    </section>
     <ul class="results" id="results"></ul>
     <div class="placeholder" id="placeholder">
       <div class="placeholder-viz" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
@@ -55,6 +92,22 @@
     </div>
   </main>
 </div>
+
+<!-- 底部悬浮玻璃导航 -->
+<nav class="bottom-nav" id="bottomNav" aria-label="主导航">
+  <button class="nav-item on" type="button" data-view="home" aria-pressed="true">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+    <span>首页</span>
+  </button>
+  <button class="nav-item" type="button" data-view="search" aria-pressed="false">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="16.5" y1="16.5" x2="21" y2="21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    <span>搜索</span>
+  </button>
+  <button class="nav-item" type="button" data-view="mine" aria-pressed="false">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.5 20c1.4-3.2 4.2-4.8 7.5-4.8s6.1 1.6 7.5 4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    <span>我的</span>
+  </button>
+</nav>
 
 <!-- 底部迷你播放器 -->
 <footer class="mini-player" id="miniPlayer" data-empty="true">
