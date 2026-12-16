@@ -1,0 +1,8 @@
+**/.venv
+**/downloads
+**/__pycache__
+**/*.pyc
+musicdl/.git
+musicdl-mobile/screenshots
+musicdl-mobile/musicdl_outputs
+*.tar.gz

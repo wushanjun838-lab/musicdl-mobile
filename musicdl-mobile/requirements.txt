@@ -1,0 +1,9 @@
+# 本项目（Flask 后端）自身的最小依赖
+flask>=3.0
+requests>=2.31
+
+# musicdl 本体不在 PyPI 上以本项目方式打包：运行时从本地原仓库导入
+# （默认 ../musicdl，可用环境变量 MUSICDL_REPO 指定）。
+# 真实搜索前还需安装原仓库的依赖：
+#   pip install -r ../musicdl/requirements.txt
+# 只验证界面/PWA 时可用演示模式（MUSICDL_MOCK=1），无需安装 musicdl 依赖。

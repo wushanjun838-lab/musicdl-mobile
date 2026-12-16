@@ -1,0 +1,20 @@
+# 用法（在本文件所在目录执行，构建上下文自动指向同时含 musicdl/ 的上级目录）：
+#   docker compose up -d --build
+#   手机与电脑同一 Wi-Fi 时打开 http://<电脑局域网IP>:8765
+services:
+  musicdl-mobile:
+    build:
+      context: ..
+      dockerfile: musicdl-mobile/Dockerfile
+    image: musicdl-mobile:latest
+    container_name: musicdl-mobile
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8765"
+      # MUSICDL_MOCK: "1"   # 仅验证界面时打开，真实使用勿开
+      # MUSICDL_ACCESS_PASSWORD: "改成你自己的密码"   # 映射到公网时务必设置，手机打开先输密码
+    volumes:
+      - ./downloads:/app/musicdl-mobile/downloads

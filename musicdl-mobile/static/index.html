@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0f1320">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="声轨">
+<title>声轨 · musicdl 手机版</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+
+<div class="app" id="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+      <div class="brand-text">
+        <h1>声轨</h1>
+        <p>musicdl 手机版</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="icon-btn install-btn" id="installBtn" type="button" hidden>安装到主屏幕</button>
+      <button class="icon-btn" id="dlOpenBtn" type="button" aria-label="下载列表">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3v11m0 0l-4.5-4.5M12 14l4.5-4.5M4.5 19.5h15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="badge" id="dlBadge" hidden>0</span>
+      </button>
+    </div>
+  </header>
+
+  <form class="search" id="searchForm" autocomplete="off" role="search">
+    <svg class="search-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><line x1="16.5" y1="16.5" x2="21" y2="21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    <input id="searchInput" type="search" enterkeyhint="search" placeholder="搜索歌曲、艺人…" aria-label="搜索歌曲或艺人">
+    <button type="submit" id="searchBtn">搜索</button>
+  </form>
+
+  <div class="sourcebar">
+    <div class="chips" id="chips" role="group" aria-label="音乐源"></div>
+    <p class="search-status" id="searchStatus" aria-live="polite"></p>
+  </div>
+
+  <main class="results-wrap" id="resultsWrap">
+    <ul class="results" id="results"></ul>
+    <div class="placeholder" id="placeholder">
+      <div class="placeholder-viz" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+      <h2 id="placeholderTitle">从一句歌词开始</h2>
+      <p id="placeholderText">输入关键词，结果会随搜索逐条出现，不必等整页加载。点歌曲即可播放。</p>
+    </div>
+  </main>
+</div>
+
+<!-- 底部迷你播放器 -->
+<footer class="mini-player" id="miniPlayer" data-empty="true">
+  <div class="mini-progress" aria-hidden="true"><i id="miniProgressFill"></i></div>
+  <button class="mini-main" id="miniMain" type="button" aria-label="打开播放页">
+    <span class="mini-cover" id="miniCover"><span class="cover-fallback">♪</span></span>
+    <span class="mini-text">
+      <span class="mini-title" id="miniTitle">未在播放</span>
+      <span class="mini-artist" id="miniArtist">搜索并选择一首歌</span>
+    </span>
+  </button>
+  <button class="round-btn mini-play" id="miniPlayBtn" type="button" aria-label="播放或暂停">
+    <svg class="ic-play" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+    <svg class="ic-pause" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>
+  </button>
+  <button class="round-btn" id="miniNextBtn" type="button" aria-label="下一首">
+    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M6 5l9 7-9 7zM17 5h2.5v14H17z" fill="currentColor"/></svg>
+  </button>
+</footer>
+
+<!-- 全屏播放页 -->
+<section class="player-page" id="playerPage" aria-hidden="true" aria-label="播放页">
+  <div class="player-inner">
+    <div class="player-ambient" id="playerAmbient" aria-hidden="true"></div>
+    <div class="player-head">
+      <button class="icon-btn" id="playerCloseBtn" type="button" aria-label="收起播放页">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 9l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <span class="player-source" id="playerSource"></span>
+      <button class="icon-btn" id="playerDlBtn" type="button" aria-label="下载当前歌曲">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3v11m0 0l-4.5-4.5M12 14l4.5-4.5M4.5 19.5h15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+
+    <div class="big-cover" id="bigCover"><span class="cover-fallback big">♪</span></div>
+
+    <div class="player-meta">
+      <h2 id="playerTitle">未在播放</h2>
+      <p id="playerArtist">选择一首歌开始</p>
+    </div>
+
+    <div class="lyrics" id="lyrics" aria-label="歌词"><div class="lyric-empty">暂无歌词</div></div>
+
+    <div class="seek-row">
+      <span class="time" id="curTime">0:00</span>
+      <div class="seek-wrap">
+        <div class="seek-bubble" id="seekBubble" aria-hidden="true">0:00</div>
+        <input class="seek" id="seekBar" type="range" min="0" max="1000" value="0" step="1" aria-label="播放进度">
+      </div>
+      <span class="time" id="durTime">0:00</span>
+    </div>
+
+    <div class="controls">
+      <button class="round-btn ctrl" id="prevBtn" type="button" aria-label="上一首">
+        <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M18 5l-9 7 9 7zM6.5 5H4v14h2.5z" fill="currentColor"/></svg>
+      </button>
+      <button class="round-btn ctrl play" id="playBtn" type="button" aria-label="播放或暂停">
+        <svg class="ic-play" viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+        <svg class="ic-pause" viewBox="0 0 24 24" width="34" height="34" aria-hidden="true" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>
+      </button>
+      <button class="round-btn ctrl" id="nextBtn" type="button" aria-label="下一首">
+        <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M6 5l9 7-9 7zM17.5 5H20v14h-2.5z" fill="currentColor"/></svg>
+      </button>
+    </div>
+  </div>
+</section>
+
+<!-- 下载抽屉 -->
+<div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
+<section class="dl-sheet" id="dlSheet" aria-hidden="true" aria-label="下载列表">
+  <div class="sheet-grip" id="sheetGrip" aria-hidden="true"></div>
+  <div class="sheet-head" id="sheetHead">
+    <h2>下载</h2>
+    <button class="icon-btn" id="dlCloseBtn" type="button" aria-label="关闭下载列表">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <p class="sheet-note">文件先下载到运行后端的电脑上，完成后点「保存到本地」存进手机。</p>
+  <ul class="dl-list" id="dlList">
+    <li class="dl-empty" id="dlEmpty">还没有下载任务。在歌曲右侧点下载按钮即可。</li>
+  </ul>
+</section>
+
+<audio id="audio" preload="metadata"></audio>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

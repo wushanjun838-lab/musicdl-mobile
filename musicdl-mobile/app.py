@@ -1,0 +1,700 @@
+'''
+声轨 · musicdl 手机版（PWA）后端。
+
+基于 CharlesPikachu/musicdl 仓库 examples/claudeai-modern-web-music-player
+的 Flask 后端适配：保留 SSE 流式搜索、音频 Range 代理、封面/歌词接口与
+下载进度契约，前端重写为手机优先的 PWA。原项目许可证为
+PolyForm Noncommercial 1.0.0，仅限非商业用途（见同目录 LICENSE）。
+
+musicdl 本体不打包进本项目：运行时从 MUSICDL_REPO 指向的本地仓库导入
+（默认 ../musicdl，即与本项目同级的原仓库），其依赖见原仓库 requirements.txt。
+导入采用懒加载，缺依赖时服务仍可启动并给出明确报错，不会直接崩溃。
+
+演示模式：MUSICDL_MOCK=1 时返回本地生成的示例曲目（正弦波音频），
+仅用于无外网时验证界面与接口契约，默认关闭。
+'''
+import hashlib
+import hmac
+import io
+import math
+import os
+import re
+import struct
+import sys
+import time
+import uuid
+import json
+import queue
+import threading
+import wave
+from types import SimpleNamespace
+
+import requests
+from flask import Flask, request, Response, jsonify, send_from_directory, stream_with_context
+
+
+# ---------------------------------------------------------------------------
+# configuration
+# ---------------------------------------------------------------------------
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(HERE, 'static')
+DOWNLOAD_DIR = os.environ.get('MUSICDL_DOWNLOAD_DIR') or os.path.join(HERE, 'downloads')
+os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+
+# musicdl 原仓库位置：默认与本项目同级的 ../musicdl，可用 MUSICDL_REPO 覆盖
+# （相对路径按本项目目录解析，方便云平台从仓库根目录启动）。
+_repo_env = os.environ.get('MUSICDL_REPO')
+MUSICDL_REPO = os.path.abspath(
+    _repo_env if _repo_env and os.path.isabs(_repo_env)
+    else os.path.join(HERE, _repo_env) if _repo_env
+    else os.path.join(HERE, '..', 'musicdl'))
+if MUSICDL_REPO not in sys.path and os.path.isdir(os.path.join(MUSICDL_REPO, 'musicdl')):
+    sys.path.insert(0, MUSICDL_REPO)
+
+MOCK_MODE = os.environ.get('MUSICDL_MOCK') == '1'
+
+# 可选访问密码：设置 MUSICDL_ACCESS_PASSWORD 后，所有 /api/*（health/login 除外）
+# 都需要先在前端输入密码换取 cookie，或带 X-Access-Password 头。公网部署时务必设置；
+# 局域网自用可不设，行为与之前完全一致。
+ACCESS_PASSWORD = os.environ.get('MUSICDL_ACCESS_PASSWORD') or ''
+AUTH_COOKIE = 'musicdl_auth'
+
+
+def _auth_cookie_value():
+    return hmac.new(ACCESS_PASSWORD.encode(), b'musicdl-mobile-v1',
+                    hashlib.sha256).hexdigest()
+
+# 暴露给前端的音乐源。默认开启的是 2026-12-16 在云端网络实测能搜出
+# 真实歌曲的酷我 / QQ / 波点；咪咕（返回空）、网易云（超时 0 条）保留
+# 为可手动开启（换到家里宽带等网络可能恢复），5sing 为翻唱源默认关。
+SUPPORTED_SOURCES = {
+    'KuwoMusicClient':    {'label': '酷我音乐', 'short': 'Kuwo',    'default': True},
+    'QQMusicClient':      {'label': 'QQ音乐',   'short': 'QQ',      'default': True},
+    'BodianMusicClient':  {'label': '波点音乐', 'short': 'Bodian',  'default': True},
+    'FiveSingMusicClient': {'label': '5sing',   'short': 'FiveSing', 'default': False},
+    'MiguMusicClient':    {'label': '咪咕音乐', 'short': 'Migu',    'default': False},
+    'NeteaseMusicClient': {'label': '网易云音乐', 'short': 'Netease', 'default': False},
+}
+SOURCE_ORDER = list(SUPPORTED_SOURCES.keys())
+
+SEARCH_SIZE_PER_SOURCE = int(os.environ.get('MUSICDL_SEARCH_SIZE', '5'))
+PER_SOURCE_TIMEOUT = int(os.environ.get('MUSICDL_SOURCE_TIMEOUT', '25'))
+RESULT_EXT_TO_MIME = {
+    'mp3': 'audio/mpeg', 'flac': 'audio/flac', 'wav': 'audio/wav',
+    'm4a': 'audio/mp4', 'aac': 'audio/aac', 'ape': 'audio/x-ape', 'ogg': 'audio/ogg',
+}
+
+
+# ---------------------------------------------------------------------------
+# musicdl client manager (one MusicClient, lazily built, holds all sources)
+# ---------------------------------------------------------------------------
+class ClientManager:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._mc = None
+
+    def _build(self):
+        try:
+            from musicdl import musicdl
+        except Exception as err:
+            raise RuntimeError(
+                'musicdl 未就绪：请确认原仓库在 %s，并已安装其依赖'
+                '（pip install -r %s）。原始错误：%s'
+                % (MUSICDL_REPO, os.path.join(MUSICDL_REPO, 'requirements.txt'), err))
+        cfg = {s: {'search_size_per_source': SEARCH_SIZE_PER_SOURCE, 'disable_print': True}
+               for s in SUPPORTED_SOURCES}
+        return musicdl.MusicClient(music_sources=list(SUPPORTED_SOURCES.keys()),
+                                   init_music_clients_cfg=cfg)
+
+    def client(self, source):
+        with self._lock:
+            if self._mc is None:
+                self._mc = self._build()
+        return self._mc.music_clients[source]
+
+
+MANAGER = ClientManager()
+
+
+# ---------------------------------------------------------------------------
+# in-memory registry: token -> resolved track (so play/download need no re-search)
+# ---------------------------------------------------------------------------
+class TrackRegistry:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._tracks = {}
+
+    def add(self, song_info, source, headers=None, cookies=None):
+        token = uuid.uuid4().hex[:16]
+        if headers is None or cookies is None:
+            client = MANAGER.client(source)
+            if headers is None:
+                headers = dict(getattr(client, 'default_download_headers', {}) or {})
+                headers.update(dict(getattr(song_info, 'default_download_headers', {}) or {}))
+            if cookies is None:
+                cookies = dict(getattr(client, 'default_download_cookies', {}) or {})
+                cookies.update(dict(getattr(song_info, 'default_download_cookies', {}) or {}))
+        with self._lock:
+            self._tracks[token] = {
+                'song_info': song_info,
+                'source': source,
+                'headers': headers,
+                'cookies': cookies,
+            }
+        return token
+
+    def get(self, token):
+        with self._lock:
+            return self._tracks.get(token)
+
+
+REGISTRY = TrackRegistry()
+
+
+class _NullProgress:
+    '''A no-op stand-in for rich.Progress so we can call musicdl's `_search`
+    without rendering anything to a terminal.'''
+    def add_task(self, *a, **k): return 0
+    def update(self, *a, **k): pass
+    def advance(self, *a, **k): pass
+    def __getattr__(self, _): return lambda *a, **k: None
+
+
+def _track_payload(song_info, token):
+    '''Serialize a SongInfo into the minimal JSON the frontend needs.'''
+    def s(v):
+        return '' if v is None else str(v)
+    ext = s(song_info.ext).lower().lstrip('.')
+    return {
+        'token': token,
+        'source': SUPPORTED_SOURCES.get(s(song_info.source), {}).get('short', s(song_info.source)),
+        'source_label': SUPPORTED_SOURCES.get(s(song_info.source), {}).get('label', s(song_info.source)),
+        'song_name': s(song_info.song_name) or '未知曲目',
+        'singers': s(song_info.singers) or '未知艺人',
+        'album': s(song_info.album),
+        'ext': ext,
+        'file_size': s(song_info.file_size),
+        'duration': s(song_info.duration),
+        'cover_url': s(song_info.cover_url),
+        'has_lyric': bool(getattr(song_info, 'lyric', None)),
+        'lossless': ext in {'flac', 'wav', 'ape', 'alac'},
+    }
+
+
+# ---------------------------------------------------------------------------
+# streaming search: drive musicdl per result, emit each track as it resolves
+# ---------------------------------------------------------------------------
+def search_stream(keyword, sources):
+    '''Generator yielding SSE messages. Every source runs concurrently; each
+    resolved track is pushed the moment musicdl appends it to its result list.'''
+    if MOCK_MODE:
+        yield from _mock_search_stream(keyword, sources)
+        return
+    out = queue.Queue()
+    seen_identifiers = set()
+    seen_lock = threading.Lock()
+    active = {'n': 0}
+
+    def emit(event, data):
+        out.put(f'event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n')
+
+    def run_source(source):
+        # 看门狗覆盖整个源任务（含构造搜索 URL 的网络请求），
+        # 任一环节卡住都在 PER_SOURCE_TIMEOUT 后放弃该源，不拖死界面。
+        buckets = []
+        state = {'error': None, 'finished': False}
+
+        def worker():
+            try:
+                client = MANAGER.client(source)
+                progress = _NullProgress()
+                search_urls = client._constructsearchurls(
+                    keyword=keyword, rule={}, request_overrides={})
+                buckets.extend([] for _ in search_urls)
+                threads = []
+                for i, url in enumerate(search_urls):
+                    t = threading.Thread(
+                        target=_safe_search,
+                        args=(client, keyword, url, buckets[i], progress),
+                        daemon=True)
+                    t.start()
+                    threads.append(t)
+                for t in threads:
+                    t.join()
+            except Exception as err:
+                state['error'] = err
+
+        try:
+            w = threading.Thread(target=worker, daemon=True)
+            w.start()
+            deadline = time.time() + PER_SOURCE_TIMEOUT
+            cursors = []
+            count = 0
+            while True:
+                while len(cursors) < len(buckets):
+                    cursors.append(0)
+                count += _drain(buckets, cursors, source, seen_identifiers, seen_lock, emit)
+                if not w.is_alive() or time.time() > deadline:
+                    break
+                time.sleep(0.12)
+            while len(cursors) < len(buckets):
+                cursors.append(0)
+            count += _drain(buckets, cursors, source, seen_identifiers, seen_lock, emit)
+            state['finished'] = True
+            if state['error'] is not None and count == 0:
+                emit('source_error', {'source': source, 'message': str(state['error'])})
+            else:
+                emit('source_done', {'source': source, 'count': count,
+                                     'timed_out': w.is_alive()})
+        except Exception as err:
+            emit('source_error', {'source': source, 'message': str(err)})
+        finally:
+            with seen_lock:
+                active['n'] -= 1
+                if active['n'] == 0:
+                    out.put(None)  # sentinel: all sources finished
+
+    valid = [s for s in SOURCE_ORDER if s in sources]
+    if not valid:
+        yield 'event: done\ndata: {"count": 0}\n\n'
+        return
+
+    active['n'] = len(valid)
+    for source in valid:
+        emit('source_start', {'source': source,
+                              'label': SUPPORTED_SOURCES[source]['label']})
+        threading.Thread(target=run_source, args=(source,), daemon=True).start()
+
+    total = 0
+    while True:
+        msg = out.get()
+        if msg is None:
+            break
+        if msg.startswith('event: result'):
+            total += 1
+        yield msg
+    yield f'event: done\ndata: {{"count": {total}}}\n\n'
+
+
+def _safe_search(client, keyword, url, bucket, progress):
+    try:
+        # 注意：musicdl 各具体源的 _search 签名只有 progress，没有 progress_id
+        # （只有基类有），多传会 TypeError 并被吞掉，导致所有源恒为 0 条。
+        client._search(keyword=keyword, search_url=url, request_overrides={},
+                        song_infos=bucket, progress=progress)
+    except Exception as err:
+        print(f'[search] {getattr(client, "source", "?")} _search failed: '
+              f'{type(err).__name__}: {err}', file=sys.stderr, flush=True)
+
+
+def _drain(buckets, cursors, source, seen, lock, emit):
+    '''Emit every newly-appeared track across all page buckets; dedup by id.'''
+    emitted = 0
+    for i, bucket in enumerate(buckets):
+        while cursors[i] < len(bucket):
+            song_info = bucket[cursors[i]]
+            cursors[i] += 1
+            try:
+                ident = str(getattr(song_info, 'identifier', None))
+                with lock:
+                    if ident in seen:
+                        continue
+                    seen.add(ident)
+                token = REGISTRY.add(song_info, source)
+                emit('result', _track_payload(song_info, token))
+                emitted += 1
+            except Exception:
+                continue
+    return emitted
+
+
+
+# ---------------------------------------------------------------------------
+# 演示模式（MUSICDL_MOCK=1）：本地生成示例曲目，仅供验证界面/契约
+# ---------------------------------------------------------------------------
+_MOCK_WAV = None
+
+def _mock_wav_bytes(seconds=12, freq=440.0):
+    global _MOCK_WAV
+    if _MOCK_WAV is not None:
+        return _MOCK_WAV
+    rate = 22050
+    buf = io.BytesIO()
+    with wave.open(buf, 'wb') as wf:
+        wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(rate)
+        frames = b''.join(
+            struct.pack('<h', int(9000 * math.sin(2 * math.pi * freq * i / rate)
+                                  * (1 - i / (rate * seconds))))
+            for i in range(rate * seconds))
+        wf.writeframes(frames)
+    _MOCK_WAV = buf.getvalue()
+    return _MOCK_WAV
+
+
+def _mock_search_stream(keyword, sources):
+    def emit(event, data):
+        return f'event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n'
+    total = 0
+    demos = [
+        ('演示曲目 · 星河', '声轨乐队', 'PWA 验证专辑'),
+        ('演示曲目 · 海风', '声轨乐队', 'PWA 验证专辑'),
+        ('演示曲目 · 夜行', '示例歌手', '离线样例'),
+    ]
+    for source in sources:
+        yield emit('source_start', {'source': source, 'label': SUPPORTED_SOURCES[source]['label']})
+        count = 0
+        for name, singer, album in demos:
+            song = SimpleNamespace(
+                identifier=f'mock-{source}-{name}', source=source,
+                song_name=f'{name}（{keyword}）', singers=singer, album=album,
+                ext='wav', file_size='0.5 MB', duration='0:12',
+                cover_url='mock://cover', download_url='mock://tone',
+                lyric='[00:00.00]这是演示模式的示例歌词\n[00:03.00]用于验证歌词同步滚动\n[00:06.00]真实搜索请关闭 MUSICDL_MOCK\n[00:09.00]祝使用愉快',
+                file_size_bytes=len(_mock_wav_bytes()))
+            token = REGISTRY.add(song, source, headers={}, cookies={})
+            yield emit('result', _track_payload(song, token))
+            count += 1; total += 1
+            time.sleep(0.15)
+        yield emit('source_done', {'source': source, 'count': count, 'timed_out': False})
+    yield emit('done', {'count': total})
+
+
+def _mock_cover_svg(title='声轨'):
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512">'
+           '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
+           '<stop offset="0" stop-color="#ffb46b"/><stop offset="1" stop-color="#ff6b9d"/>'
+           '</linearGradient></defs><rect width="512" height="512" fill="url(#g)"/>'
+           '<text x="50%" y="54%" font-size="120" fill="#fff" text-anchor="middle" '
+           'font-family="sans-serif">♪</text></svg>')
+    return Response(svg, mimetype='image/svg+xml',
+                    headers={'Cache-Control': 'public, max-age=86400'})
+
+
+# ---------------------------------------------------------------------------
+# downloads: chunked, with live progress, using the musicdl-resolved URL
+# ---------------------------------------------------------------------------
+DOWNLOADS = {}
+DL_LOCK = threading.Lock()
+
+
+def _safe_name(name):
+    name = re.sub(r'[\\/:*?"<>|]', '_', name or 'track').strip()
+    return name[:120] or 'track'
+
+
+def run_download(download_id, token):
+    entry = REGISTRY.get(token)
+    if not entry:
+        _set_dl(download_id, status='error', message='曲目已过期，请重新搜索')
+        return
+    song = entry['song_info']
+    url = getattr(song, 'download_url', None)
+    if url == 'mock://tone':
+        source = entry['source']
+        sub = os.path.join(DOWNLOAD_DIR, SUPPORTED_SOURCES.get(source, {}).get('short', source))
+        os.makedirs(sub, exist_ok=True)
+        fname = f"{_safe_name(str(song.song_name))} - {_safe_name(str(song.singers))}.wav"
+        path = os.path.join(sub, fname)
+        data = _mock_wav_bytes()
+        _set_dl(download_id, status='downloading', total=len(data), downloaded=0, name=fname, path=path)
+        with open(path, 'wb') as fp:
+            for i in range(0, len(data), 65536):
+                fp.write(data[i:i + 65536])
+                _set_dl(download_id, downloaded=min(len(data), i + 65536), speed=1048576)
+                time.sleep(0.05)
+        _set_dl(download_id, status='done', downloaded=len(data), total=len(data), speed=0, name=fname, path=path)
+        return
+    if not isinstance(url, str) or not url.startswith('http'):
+        _set_dl(download_id, status='error', message='该曲目没有可用的下载地址')
+        return
+
+    source = entry['source']
+    sub = os.path.join(DOWNLOAD_DIR, SUPPORTED_SOURCES.get(source, {}).get('short', source))
+    os.makedirs(sub, exist_ok=True)
+    ext = (str(song.ext) or 'mp3').lstrip('.')
+    fname = f"{_safe_name(str(song.song_name))} - {_safe_name(str(song.singers))}.{ext}"
+    path = os.path.join(sub, fname)
+
+    try:
+        with requests.get(url, headers=entry['headers'], cookies=entry['cookies'],
+                          stream=True, timeout=(10, 30), verify=False) as resp:
+            resp.raise_for_status()
+            total = int(float(resp.headers.get('Content-Length', 0) or 0))
+            if total <= 0:
+                total = int(getattr(song, 'file_size_bytes', 0) or 0)
+            _set_dl(download_id, status='downloading', total=total, downloaded=0,
+                    name=fname, path=path)
+            done = 0
+            last = time.time()
+            last_bytes = 0
+            tmp = path + '.part'
+            with open(tmp, 'wb') as fp:
+                for chunk in resp.iter_content(chunk_size=256 * 1024):
+                    if not chunk:
+                        continue
+                    fp.write(chunk)
+                    done += len(chunk)
+                    now = time.time()
+                    if now - last >= 0.25:
+                        speed = (done - last_bytes) / (now - last)
+                        _set_dl(download_id, downloaded=done, total=total, speed=speed)
+                        last, last_bytes = now, done
+            os.replace(tmp, path)
+            _set_dl(download_id, status='done', downloaded=done,
+                    total=total or done, speed=0, name=fname, path=path)
+    except Exception as err:
+        _set_dl(download_id, status='error', message=str(err))
+
+
+def _set_dl(download_id, **fields):
+    with DL_LOCK:
+        rec = DOWNLOADS.setdefault(download_id, {})
+        rec.update(fields)
+        rec['updated'] = time.time()
+
+
+def _get_dl(download_id):
+    with DL_LOCK:
+        return dict(DOWNLOADS.get(download_id, {}))
+
+
+# ---------------------------------------------------------------------------
+# Flask app + routes
+# ---------------------------------------------------------------------------
+app = Flask(__name__, static_folder=None)
+requests.packages.urllib3.disable_warnings()
+
+
+@app.before_request
+def _require_access_password():
+    if not ACCESS_PASSWORD:
+        return None
+    if not request.path.startswith('/api/'):
+        return None
+    if request.path in ('/api/health', '/api/login'):
+        return None
+    cookie = request.cookies.get(AUTH_COOKIE) or ''
+    if hmac.compare_digest(cookie, _auth_cookie_value()):
+        return None
+    header = request.headers.get('X-Access-Password') or ''
+    if hmac.compare_digest(header, ACCESS_PASSWORD):
+        return None
+    return jsonify({'error': '需要访问密码', 'auth_required': True}), 401
+
+
+@app.route('/api/login', methods=['POST'])
+def api_login():
+    if not ACCESS_PASSWORD:
+        return jsonify({'ok': True, 'auth_required': False})
+    data = request.get_json(silent=True) or {}
+    password = str(data.get('password') or '')
+    if not hmac.compare_digest(password, ACCESS_PASSWORD):
+        return jsonify({'error': '密码不对'}), 401
+    resp = jsonify({'ok': True, 'auth_required': True})
+    secure = request.is_secure or request.headers.get('X-Forwarded-Proto') == 'https'
+    resp.set_cookie(AUTH_COOKIE, _auth_cookie_value(), max_age=30 * 24 * 3600,
+                    httponly=True, samesite='Lax', secure=secure, path='/')
+    return resp
+
+
+@app.route('/')
+def index():
+    resp = send_from_directory(STATIC_DIR, 'index.html')
+    resp.headers['Cache-Control'] = 'no-cache'
+    return resp
+
+
+@app.route('/manifest.webmanifest')
+def manifest():
+    resp = send_from_directory(STATIC_DIR, 'manifest.webmanifest',
+                               mimetype='application/manifest+json')
+    resp.headers['Cache-Control'] = 'no-cache'
+    return resp
+
+
+@app.route('/sw.js')
+def service_worker():
+    resp = send_from_directory(STATIC_DIR, 'sw.js', mimetype='application/javascript')
+    resp.headers['Cache-Control'] = 'no-cache'
+    resp.headers['Service-Worker-Allowed'] = '/'
+    return resp
+
+
+@app.route('/api/health')
+def api_health():
+    return jsonify({'ok': True, 'mock': MOCK_MODE, 'musicdl_repo': MUSICDL_REPO,
+                    'auth_required': bool(ACCESS_PASSWORD), 'sources': SOURCE_ORDER})
+
+
+@app.route('/static/<path:fname>')
+def static_files(fname):
+    return send_from_directory(STATIC_DIR, fname)
+
+
+@app.route('/api/sources')
+def api_sources():
+    return jsonify([
+        {'id': sid, 'label': SUPPORTED_SOURCES[sid]['label'],
+         'short': SUPPORTED_SOURCES[sid]['short'], 'default': SUPPORTED_SOURCES[sid]['default']}
+        for sid in SOURCE_ORDER
+    ])
+
+
+@app.route('/api/search')
+def api_search():
+    keyword = (request.args.get('q') or '').strip()
+    raw_sources = (request.args.get('sources') or '').strip()
+    sources = [s for s in raw_sources.split(',') if s in SUPPORTED_SOURCES]
+    if not sources:
+        sources = [s for s in SOURCE_ORDER if SUPPORTED_SOURCES[s]['default']]
+    if not keyword:
+        return jsonify({'error': '请输入搜索关键词'}), 400
+
+    @stream_with_context
+    def generate():
+        yield 'retry: 10000\n\n'
+        for msg in search_stream(keyword, sources):
+            yield msg
+
+    return Response(generate(), mimetype='text/event-stream',
+                    headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+
+
+@app.route('/api/stream/<token>')
+def api_stream(token):
+    '''Proxy the upstream audio with Range support so <audio> can seek.'''
+    entry = REGISTRY.get(token)
+    if not entry:
+        return 'expired', 404
+    song = entry['song_info']
+    url = getattr(song, 'download_url', None)
+    if url == 'mock://tone':
+        data = _mock_wav_bytes()
+        m = re.match(r'bytes=(\d+)-(\d*)', request.headers.get('Range', '') or '')
+        if m:
+            start = int(m.group(1))
+            end = int(m.group(2)) if m.group(2) else len(data) - 1
+            end = min(end, len(data) - 1)
+            chunk = data[start:end + 1]
+            return Response(chunk, status=206, headers={
+                'Content-Type': 'audio/wav', 'Accept-Ranges': 'bytes',
+                'Content-Length': str(len(chunk)),
+                'Content-Range': f'bytes {start}-{end}/{len(data)}'})
+        return Response(data, headers={'Content-Type': 'audio/wav',
+                                        'Accept-Ranges': 'bytes',
+                                        'Content-Length': str(len(data))})
+    if not isinstance(url, str) or not url.startswith('http'):
+        return 'no audio url', 404
+
+    upstream_headers = dict(entry['headers'])
+    range_header = request.headers.get('Range')
+    if range_header:
+        upstream_headers['Range'] = range_header
+
+    try:
+        up = requests.get(url, headers=upstream_headers, cookies=entry['cookies'],
+                          stream=True, timeout=(10, 30), verify=False)
+    except Exception as err:
+        return f'upstream error: {err}', 502
+
+    ext = (str(song.ext) or 'mp3').lstrip('.').lower()
+    resp_headers = {
+        'Content-Type': RESULT_EXT_TO_MIME.get(ext, 'application/octet-stream'),
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'no-cache',
+    }
+    for h in ('Content-Length', 'Content-Range'):
+        if h in up.headers:
+            resp_headers[h] = up.headers[h]
+
+    def generate():
+        try:
+            for chunk in up.iter_content(chunk_size=64 * 1024):
+                if chunk:
+                    yield chunk
+        finally:
+            up.close()
+
+    return Response(stream_with_context(generate()), status=up.status_code,
+                    headers=resp_headers)
+
+
+@app.route('/api/cover/<token>')
+def api_cover(token):
+    '''Proxy cover art (some hosts block hotlinking / need referer).'''
+    entry = REGISTRY.get(token)
+    if not entry:
+        return '', 404
+    url = getattr(entry['song_info'], 'cover_url', None)
+    if url == 'mock://cover':
+        return _mock_cover_svg()
+    if not isinstance(url, str) or not url.startswith('http'):
+        return '', 404
+    try:
+        up = requests.get(url, headers={'User-Agent': entry['headers'].get('User-Agent', 'Mozilla/5.0')},
+                          timeout=(10, 20), verify=False)
+        return Response(up.content, status=up.status_code,
+                        headers={'Content-Type': up.headers.get('Content-Type', 'image/jpeg'),
+                                 'Cache-Control': 'public, max-age=86400'})
+    except Exception:
+        return '', 502
+
+
+@app.route('/api/lyric/<token>')
+def api_lyric(token):
+    entry = REGISTRY.get(token)
+    if not entry:
+        return jsonify({'lyric': ''})
+    return jsonify({'lyric': getattr(entry['song_info'], 'lyric', '') or ''})
+
+
+@app.route('/api/download', methods=['POST'])
+def api_download():
+    data = request.get_json(force=True, silent=True) or {}
+    token = data.get('token')
+    entry = REGISTRY.get(token)
+    if not entry:
+        return jsonify({'error': '曲目已过期，请重新搜索'}), 404
+    download_id = uuid.uuid4().hex[:16]
+    _set_dl(download_id, status='starting', downloaded=0, total=0,
+            name=str(entry['song_info'].song_name))
+    threading.Thread(target=run_download, args=(download_id, token), daemon=True).start()
+    return jsonify({'download_id': download_id})
+
+
+@app.route('/api/download/<download_id>/progress')
+def api_download_progress(download_id):
+    @stream_with_context
+    def generate():
+        yield 'retry: 10000\n\n'
+        while True:
+            rec = _get_dl(download_id)
+            if not rec:
+                yield 'event: error\ndata: {"message":"unknown download"}\n\n'
+                return
+            yield f'event: progress\ndata: {json.dumps(rec, ensure_ascii=False)}\n\n'
+            if rec.get('status') in ('done', 'error'):
+                return
+            time.sleep(0.3)
+
+    return Response(generate(), mimetype='text/event-stream',
+                    headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+
+
+@app.route('/api/file/<download_id>')
+def api_file(download_id):
+    rec = _get_dl(download_id)
+    if not rec or rec.get('status') != 'done' or not rec.get('path'):
+        return 'not ready', 404
+    path = rec['path']
+    return send_from_directory(os.path.dirname(path), os.path.basename(path), as_attachment=True)
+
+
+if __name__ == '__main__':
+    port = int(os.environ.get('PORT', '8765'))
+    host = os.environ.get('HOST', '0.0.0.0')
+    mode = '（演示模式 MUSICDL_MOCK=1）' if MOCK_MODE else ''
+    print(f'\n  声轨 · musicdl 手机版{mode}')
+    print(f'  本机访问:   http://127.0.0.1:{port}')
+    print(f'  手机访问:   http://<电脑局域网IP>:{port}（与电脑同一 Wi-Fi）\n')
+    app.run(host=host, port=port, threaded=True, debug=False)
