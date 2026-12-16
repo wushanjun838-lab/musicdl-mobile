@@ -12,7 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
-<link rel="stylesheet" href="/static/style.css?v=16">
+<link rel="stylesheet" href="/static/style.css?v=17">
 </head>
 <body>
 <div class="bg" aria-hidden="true"></div>
@@ -83,6 +83,10 @@
       </div>
       <div class="carousel" id="carousel" aria-label="歌单专辑，左右滑动"></div>
       <div class="tile-grid" id="tileGrid" hidden></div>
+      <div class="quick-row">
+        <button class="quick-card" id="dailyBtn" type="button"><strong>每日推荐</strong><small>按年龄与听歌记录 · 30首</small></button>
+        <button class="quick-card" id="fmBtn" type="button"><strong>私人电台</strong><small>无限推歌 · 随心听</small></button>
+      </div>
       <div class="home-head hot-head">
         <h2 class="section-title" id="hotTitle">热门歌曲</h2>
         <button class="section-more" id="hotAll" type="button">更多 ›</button>
@@ -111,6 +115,7 @@
       <ul class="results" id="favList" hidden></ul>
       <p class="mine-empty" id="favEmpty">点歌曲卡片上的爱心即可收藏。</p>
       <h2 class="section-title">我的下载</h2>
+      <div id="offlineList"></div>
       <button class="mine-card mine-row" id="mineDlBtn" type="button">
         <span>下载列表</span><span class="mine-row-sub" id="mineDlSub">查看进度与保存到本地</span>
       </button>
@@ -120,6 +125,13 @@
         <div class="age-picker" id="agePicker" role="radiogroup" aria-label="年龄段推荐"></div>
         <div class="setting-row static theme-row"><span>呼吸背景</span><span class="setting-sub">切换即时生效</span></div>
         <div class="theme-picker" id="themePicker" role="radiogroup" aria-label="呼吸背景主题"></div>
+        <div class="setting-row static theme-row"><span>播放音质</span><span class="setting-sub">优先匹配所选音质</span></div>
+        <div class="age-picker" id="qualityPicker" role="radiogroup" aria-label="播放音质"></div>
+        <div class="setting-row static theme-row"><span>定时关闭</span><span class="setting-sub" id="sleepSub">未开启</span></div>
+        <div class="age-picker" id="sleepPicker" role="radiogroup" aria-label="定时关闭"></div>
+        <div class="setting-row static theme-row"><span>均衡器</span><span class="setting-sub">播放时生效</span></div>
+        <div class="age-picker" id="eqPicker" role="radiogroup" aria-label="均衡器"></div>
+        <button class="setting-row" id="fadeBtn" type="button"><span>淡入淡出切歌</span><span class="setting-sub" id="fadeSub">关</span></button>
         <button class="setting-row" id="mineSourcesBtn" type="button"><span>音乐源开关</span><span class="setting-sub">在搜索页顶部切换</span></button>
         <div class="setting-row static"><span>访问密码</span><span class="setting-sub">输入一次长期记住</span></div>
         <button class="setting-row" id="clearDataBtn" type="button"><span>清除播放记录与收藏</span></button>
@@ -290,6 +302,6 @@
 </section>
 <audio id="audio" preload="metadata"></audio>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="/static/app.js?v=16"></script>
+<script src="/static/app.js?v=17"></script>
 </body>
 </html>

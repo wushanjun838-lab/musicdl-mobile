@@ -1456,3 +1456,8 @@ body[data-view="home"] #results .card-name{font-size:15px;font-weight:450}
 .chip{background:rgba(255,255,255,.06)!important;border:1px solid rgba(255,255,255,.16);color:var(--text-2);backdrop-filter:blur(16px)}
 .chip.on{background:rgba(255,255,255,.12)!important;border-color:var(--accent);color:var(--text)}
 .chip .dot{background:var(--text-3)}.chip.on .dot{background:var(--accent);box-shadow:0 0 8px var(--accent)}
+.quick-row{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:24px 0 4px}
+.quick-card{text-align:left;padding:16px;border-radius:18px;background:rgba(255,255,255,.055);
+ border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(18px) saturate(150%)}
+.quick-card strong{display:block;font-size:16px;font-weight:550;margin-bottom:4px}
+.quick-card small{font-size:12px;color:var(--text-2);font-weight:300}

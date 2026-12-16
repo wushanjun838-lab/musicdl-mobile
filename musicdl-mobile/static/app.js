@@ -135,6 +135,7 @@ function relevanceScore(t, q) {
   if (album.includes(kw) && name !== kw) score += 5;
   score += ({Kuwo:34,JOOX:32,Bodian:18}[t.source]||0); // 完整版源优先，波点易试听降权
   if (t.playable) score += 40;
+  if (typeof qualityPref!=='undefined'){if(qualityPref==='lossless'&&t.lossless)score+=25;if(qualityPref==='standard'&&!t.lossless)score+=8}
   if (t.duration) score += 2;
   if (t.cover_url) score += 4;
   if (t.album) score += 3;
@@ -1738,3 +1739,188 @@ function selectCategory(cat,btn){
   const more=$('#albumMore');if(more)more.onclick=()=>openPlaylistSquare();
   const hot=$('#hotAll');if(hot)hot.onclick=()=>openRankings();
 })();
+
+/* ================= 阶段3留存 v17 ================= */
+const LS_DISLIKE='shenggui_dislike';
+/* 每日推荐：年龄段 + 常听歌手，30首，可刷新/不喜欢 */
+async function openDaily(refresh=false){
+  openDetail('每日推荐',`<div class="detail-actions">
+    <button class="detail-primary" id="dailyPlayAll" type="button">▶ 播放全部</button>
+    <button class="detail-ghost" id="dailyRefresh" type="button">换一批</button></div>
+    <p class="home-status">根据${esc(currentAge.label)}推荐与你的听歌记录生成</p>
+    <div id="detailList"><p class="home-status">正在生成今日推荐…</p></div>`);
+  const hist=lsGet(LS_HISTORY);
+  const artists=[...new Set(hist.map(firstSinger).filter(Boolean))].slice(0,2);
+  const queries=refresh?[currentAge.catQ[2],...artists]:[currentAge.q,...artists];
+  let pool=[];
+  for(const q of queries)pool.push(...await searchCollect(q,16,9000));
+  const dislike=new Set(lsGet(LS_DISLIKE));
+  const seen=new Set();
+  pool=pool.filter(t=>{const k=trackKey(t);if(seen.has(k)||dislike.has(k))return false;seen.add(k);return true});
+  // 以日期为种子的稳定洗牌（刷新时换种子）
+  let seed=refresh?Date.now():Number(new Date().toISOString().slice(0,10).replace(/-/g,''));
+  pool.sort(()=>{seed=(seed*9301+49297)%233280;return seed/233280-.5});
+  pool=pool.slice(0,30);
+  const box=$('#detailList');if(!box)return;
+  detailTrackList(pool,box);
+  box.querySelectorAll('.card').forEach((li,i)=>{
+    const b=document.createElement('button');b.type='button';b.className='card-btn hist-del';
+    b.textContent='不喜欢';b.style.fontSize='12px';b.style.width='auto';
+    b.onclick=e=>{e.stopPropagation();const l=lsGet(LS_DISLIKE);l.push(trackKey(pool[i]));lsSet(LS_DISLIKE,l.slice(-200));
+      li.remove();toast('已减少这类推荐')};
+    li.querySelector('.card-actions').appendChild(b);
+  });
+  const pa=$('#dailyPlayAll');if(pa)pa.onclick=()=>pool.length&&playListFrom(pool);
+  const rf=$('#dailyRefresh');if(rf)rf.onclick=()=>openDaily(true);
+}
+/* 私人电台：无限推歌池 */
+let fmPool=[];
+async function startFM(){
+  toast('私人电台正在选歌…');
+  const hist=lsGet(LS_HISTORY);
+  const favArtist=lsGet(LS_FAV_AR)[0];
+  const queries=[currentAge.q,favArtist?favArtist.name:'',hist[0]?firstSinger(hist[0]):''].filter(Boolean);
+  fmPool=[];
+  for(const q of [...new Set(queries)])fmPool.push(...await searchCollect(q,16,9000));
+  const seen=new Set();fmPool=fmPool.filter(t=>{const k=trackKey(t);if(seen.has(k))return false;seen.add(k);return true});
+  fmPool.sort(()=>Math.random()-.5);
+  if(!fmPool.length)return toast('电台暂时没歌，稍后再试');
+  queue=fmPool.map(t=>t.token);
+  play(queue[0]);openPlayer();
+  toast('私人电台已开播，下一首继续推歌');
+  // 播到池尾自动补歌
+  const refill=setInterval(async()=>{
+    if(queue.indexOf(currentToken)<queue.length-3)return;
+    clearInterval(refill);
+    const more=await searchCollect(currentAge.catQ[1]||currentAge.q,16,9000);
+    more.forEach(t=>{if(!queue.includes(t.token)){queue.push(t.token);fmPool.push(t)}});
+  },5000);
+  setTimeout(()=>clearInterval(refill),30*60*1000);
+}
+$('#dailyBtn').addEventListener('click',()=>openDaily(false));
+$('#fmBtn').addEventListener('click',startFM);
+
+/* 音质偏好：排序加权 */
+const QUALITIES=[{id:'standard',label:'标准',desc:'流畅优先'},{id:'high',label:'高品质',desc:'均衡推荐'},{id:'lossless',label:'无损优先',desc:'音质优先'}];
+let qualityPref=(()=>{try{return localStorage.getItem('shenggui_quality')||'high'}catch{return 'high'}})();
+(function(){
+  const wrap=$('#qualityPicker');if(!wrap)return;
+  QUALITIES.forEach(q=>{const b=document.createElement('button');b.type='button';b.className='age-opt';
+    b.dataset.q=q.id;b.innerHTML=`<strong>${q.label}</strong><small>${q.desc}</small>`;
+    b.onclick=()=>{qualityPref=q.id;try{localStorage.setItem('shenggui_quality',q.id)}catch{}
+      wrap.querySelectorAll('.age-opt').forEach(x=>x.classList.toggle('on',x===b));toast('音质：'+q.label)};
+    b.classList.toggle('on',q.id===qualityPref);wrap.appendChild(b)});
+})();
+/* 定时关闭 */
+let sleepTimer=null;
+(function(){
+  const wrap=$('#sleepPicker');if(!wrap)return;
+  [0,15,30,60].forEach(min=>{const b=document.createElement('button');b.type='button';b.className='age-opt';
+    b.innerHTML=`<strong>${min?min+' 分钟':'关闭'}</strong><small>${min?'到时自动暂停':'不定时'}</small>`;
+    b.onclick=()=>{clearTimeout(sleepTimer);sleepTimer=null;
+      wrap.querySelectorAll('.age-opt').forEach(x=>x.classList.toggle('on',x===b));
+      $('#sleepSub').textContent=min?`${min} 分钟后暂停`:'未开启';
+      if(min)sleepTimer=setTimeout(()=>{audio.pause();toast('定时关闭：已暂停')},min*60000);
+      toast(min?`将在 ${min} 分钟后暂停`:'定时关闭已关')};
+    if(min===0)b.classList.add('on');wrap.appendChild(b)});
+})();
+/* 均衡器（WebAudio 三段） */
+const EQ_PRESETS={flat:{label:'原声',g:[0,0,0]},bass:{label:'低音增强',g:[7,0,-2]},
+ vocal:{label:'人声',g:[-2,5,2]},bright:{label:'清亮',g:[-2,0,6]}};
+let eqCtx=null,eqFilters=null;
+function applyEQ(id){
+  try{localStorage.setItem('shenggui_eq',id)}catch{}
+  if(id==='flat'&&!eqCtx)return;
+  try{
+    if(!eqCtx){
+      eqCtx=new (window.AudioContext||window.webkitAudioContext)();
+      const src=eqCtx.createMediaElementSource(audio);
+      eqFilters=[100,1000,8000].map((f,i)=>{const fl=eqCtx.createBiquadFilter();
+        fl.type=i===0?'lowshelf':i===2?'highshelf':'peaking';fl.frequency.value=f;return fl});
+      src.connect(eqFilters[0]);eqFilters[0].connect(eqFilters[1]);
+      eqFilters[1].connect(eqFilters[2]);eqFilters[2].connect(eqCtx.destination);
+    }
+    if(eqCtx.state==='suspended')eqCtx.resume();
+    EQ_PRESETS[id].g.forEach((g,i)=>eqFilters[i].gain.value=g);
+  }catch{toast('当前浏览器不支持均衡器')}
+}
+(function(){
+  const wrap=$('#eqPicker');if(!wrap)return;
+  let saved='flat';try{saved=localStorage.getItem('shenggui_eq')||'flat'}catch{}
+  Object.entries(EQ_PRESETS).forEach(([id,p])=>{const b=document.createElement('button');
+    b.type='button';b.className='age-opt';b.innerHTML=`<strong>${p.label}</strong><small>均衡器预设</small>`;
+    b.classList.toggle('on',id===saved);
+    b.onclick=()=>{wrap.querySelectorAll('.age-opt').forEach(x=>x.classList.toggle('on',x===b));
+      applyEQ(id);toast('均衡器：'+p.label)};
+    wrap.appendChild(b)});
+  if(saved!=='flat')audio.addEventListener('play',()=>applyEQ(saved),{once:true});
+})();
+/* 淡入淡出 */
+let fadeOn=(()=>{try{return localStorage.getItem('shenggui_fade')==='1'}catch{return false}})();
+function syncFade(){$('#fadeSub').textContent=fadeOn?'开':'关'}
+$('#fadeBtn').addEventListener('click',()=>{fadeOn=!fadeOn;
+  try{localStorage.setItem('shenggui_fade',fadeOn?'1':'0')}catch{}syncFade();toast('淡入淡出'+(fadeOn?'已开':'已关'))});
+syncFade();
+audio.addEventListener('playing',()=>{
+  if(!fadeOn)return;audio.volume=0;let v=0;
+  const iv=setInterval(()=>{v+=.1;audio.volume=Math.min(1,v);if(v>=1)clearInterval(iv)},90);
+});
+/* 离线保存到手机（Cache API）+ 离线播放 */
+const OFFLINE_CACHE='shenggui-offline-audio';
+const offlineKey=t=>'/offline/'+encodeURIComponent(trackKey(t));
+async function saveOffline(t){
+  if(!('caches' in window))return toast('当前浏览器不支持离线保存');
+  toast('正在保存到手机…');
+  try{
+    if(t.lazy){const r=await fetch(`/api/resolve/${encodeURIComponent(t.token)}`,{method:'POST'});
+      const d=await r.json();if(d.track){Object.assign(t,d.track);t.lazy=false}}
+    const res=await fetch(`/api/stream/${encodeURIComponent(t.token)}`);
+    if(!res.ok)throw new Error('stream');
+    const cache=await caches.open(OFFLINE_CACHE);
+    await cache.put(offlineKey(t),res.clone());
+    const meta=lsGet('shenggui_offline_meta').filter(x=>trackKey(x)!==trackKey(t));
+    meta.unshift(slimTrack(t));lsSet('shenggui_offline_meta',meta.slice(0,100));
+    toast('已离线保存，可在「我的」离线播放');renderMine();
+  }catch{toast('离线保存失败，稍后再试')}
+}
+async function offlineBlobUrl(t){
+  if(!('caches' in window))return null;
+  try{const cache=await caches.open(OFFLINE_CACHE);
+    const res=await cache.match(offlineKey(t));if(!res)return null;
+    return URL.createObjectURL(await res.blob())}catch{return null}
+}
+window.__offlineBlobUrl=offlineBlobUrl;
+function renderOffline(){
+  const box=$('#offlineList');if(!box)return;box.innerHTML='';
+  const meta=lsGet('shenggui_offline_meta');
+  if(!meta.length)return;
+  const h=document.createElement('h3');h.className='detail-sub';h.textContent='离线歌曲（已存手机）';box.appendChild(h);
+  meta.forEach(t=>box.appendChild(groupCard(t.song_name,`${t.singers} · 离线可播`,t,async()=>{
+    tracks.set(t.token,t);const url=await offlineBlobUrl(t);
+    if(url){currentToken=t.token;queue=[t.token];
+      $('#miniPlayer').dataset.empty='false';$('#miniTitle').textContent=t.song_name;
+      $('#miniArtist').textContent=t.singers;$('#playerTitle').textContent=t.song_name;
+      $('#playerArtist').textContent='· '+t.singers;
+      setCover($('#miniCover'),t,false);setCover($('#bigCover'),t,true);
+      audio.src=url;audio.play().catch(()=>toast('离线播放失败'));recordHistory(t)}
+    else playStored(t);
+  })));
+}
+const _renderMine16=renderMine;
+renderMine=function(){_renderMine16();renderOffline()};
+/* 歌曲菜单加离线保存 */
+const _openTrackMenu16=openTrackMenu;
+openTrackMenu=function(t){
+  openAction(`${t.song_name} · ${t.singers}`,[
+    {label:'下一首播放',fn:()=>playNextInQueue(t)},
+    {label:'加入播放队列',fn:()=>addToQueue(t)},
+    {label:isFav(t)?'取消收藏':'收藏歌曲',fn:()=>{toggleFav(t);syncCards()}},
+    {label:'加到歌单…',fn:()=>{const pls=myPlaylists();
+      openAction('加到歌单',[...pls.map(pl=>({label:pl.name,fn:()=>addToPlaylist(t,pl)})),
+        {label:'+ 新建歌单并加入',fn:()=>{const pl=createPlaylist();addToPlaylist(t,pl);renderMine()}}])}},
+    {label:'离线保存到手机',fn:()=>saveOffline(t)},
+    {label:'查看歌手：'+firstSinger(t),fn:()=>openArtist(firstSinger(t))},
+    ...(t.album?[{label:'查看专辑：'+t.album,fn:()=>openAlbum(t.album,firstSinger(t))}]:[]),
+    {label:'下载',fn:()=>startDownload(t.token,null)},
+  ]);
+};
