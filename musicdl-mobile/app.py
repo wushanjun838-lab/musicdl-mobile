@@ -68,25 +68,28 @@ def _auth_cookie_value():
 # 真实歌曲的酷我 / QQ / 波点；咪咕（返回空）、网易云（超时 0 条）保留
 # 为可手动开启（换到家里宽带等网络可能恢复），5sing 为翻唱源默认关。
 SUPPORTED_SOURCES = {
-    'KuwoMusicClient':    {'label': '酷我音乐', 'short': 'Kuwo',    'default': True},
     'QQMusicClient':      {'label': 'QQ音乐',   'short': 'QQ',      'default': True},
+    'KuwoMusicClient':    {'label': '酷我音乐', 'short': 'Kuwo',    'default': True},
     'BodianMusicClient':  {'label': '波点音乐', 'short': 'Bodian',  'default': True},
+    'NeteaseMusicClient': {'label': '网易云音乐', 'short': 'Netease', 'default': True},
+    'QianqianMusicClient': {'label': '千千音乐', 'short': 'Qianqian', 'default': True},
+    'JooxMusicClient':    {'label': 'JOOX',     'short': 'JOOX',    'default': True},
     'FiveSingMusicClient': {'label': '5sing',   'short': 'FiveSing', 'default': True},
+    'StreetVoiceMusicClient': {'label': '街声', 'short': 'StreetVoice', 'default': True},
+    'JamendoMusicClient':     {'label': 'Jamendo', 'short': 'Jamendo', 'default': True},
+    # 2026-12-16 元数据接口实测返回空（上游封/需登录），保留可手动开启：
     'MiguMusicClient':    {'label': '咪咕音乐', 'short': 'Migu',    'default': False},
-    'NeteaseMusicClient': {'label': '网易云音乐', 'short': 'Netease', 'default': False},
-    # 2026-12-16 实测有结果的可选源（独立/海外曲库，默认关，需要时手动开）；
-    # 酷狗/千千/汽水实测 0 条、JOOX 22s 才出 1 条，均未接入。
-    'StreetVoiceMusicClient': {'label': '街声', 'short': 'StreetVoice', 'default': False},
-    'JamendoMusicClient':     {'label': 'Jamendo', 'short': 'Jamendo', 'default': False},
+    'KugouMusicClient':   {'label': '酷狗音乐', 'short': 'Kugou',   'default': False},
+    'SodaMusicClient':    {'label': '汽水音乐', 'short': 'Soda',    'default': False},
 }
 SOURCE_ORDER = list(SUPPORTED_SOURCES.keys())
 
-SEARCH_SIZE_PER_SOURCE = int(os.environ.get('MUSICDL_SEARCH_SIZE', '10'))
-# 每页条数调小 => _constructsearchurls 生成多页，search_stream 并行跑各页，
-# 等效于逐首并行解析下载链接（musicdl 单页内是串行逐首试解析接口，是慢的主因）。
-SEARCH_PAGE_SIZE = int(os.environ.get('MUSICDL_PAGE_SIZE', '2'))
-PER_SOURCE_TIMEOUT = int(os.environ.get('MUSICDL_SOURCE_TIMEOUT', '20'))
-SEARCH_CACHE_TTL = int(os.environ.get('MUSICDL_SEARCH_CACHE_TTL', '600'))
+SEARCH_SIZE_PER_SOURCE = int(os.environ.get('MUSICDL_SEARCH_SIZE', '100'))
+# 两阶段搜索：第一阶段只拿元数据列表（每源多页并行，一页 50 条），
+# 播放/下载链接与歌词在点击时才懒解析（见 _resolve_track）。
+SEARCH_PAGE_SIZE = int(os.environ.get('MUSICDL_PAGE_SIZE', '50'))
+PER_SOURCE_TIMEOUT = int(os.environ.get('MUSICDL_SOURCE_TIMEOUT', '15'))
+SEARCH_CACHE_TTL = int(os.environ.get('MUSICDL_SEARCH_CACHE_TTL', '1800'))
 RESULT_EXT_TO_MIME = {
     'mp3': 'audio/mpeg', 'flac': 'audio/flac', 'wav': 'audio/wav',
     'm4a': 'audio/mp4', 'aac': 'audio/aac', 'ape': 'audio/x-ape', 'ogg': 'audio/ogg',
@@ -111,6 +114,10 @@ _SOURCE_MODULES = {
     'NeteaseMusicClient': 'netease',
     'StreetVoiceMusicClient': 'streetvoice',
     'JamendoMusicClient': 'jamendo',
+    'QianqianMusicClient': 'qianqian',
+    'JooxMusicClient': 'joox',
+    'KugouMusicClient': 'kugou',
+    'SodaMusicClient': 'soda',
 }
 
 
@@ -173,11 +180,18 @@ class ClientManager:
         module = importlib.import_module(
             'musicdl.modules.sources.' + _SOURCE_MODULES[source])
         cls = getattr(module, source)
-        return cls(search_size_per_source=SEARCH_SIZE_PER_SOURCE,
-                   search_size_per_page=SEARCH_PAGE_SIZE,
-                   max_retries=1,
-                   disable_print=True,
-                   work_dir=os.path.join(HERE, 'musicdl_outputs'))
+        # 5sing/街声接口每页固定 10 条，page_size 设 10 才能正确翻页拉满
+        page_size = 10 if source in ('FiveSingMusicClient', 'StreetVoiceMusicClient') else SEARCH_PAGE_SIZE
+        client = cls(search_size_per_source=SEARCH_SIZE_PER_SOURCE,
+                     search_size_per_page=page_size,
+                     max_retries=1,
+                     disable_print=True,
+                     work_dir=os.path.join(HERE, 'musicdl_outputs'))
+        if source == 'QQMusicClient':
+            # QQ 普通搜索端点实测返回空，加密端点（musics.fcg+sign）正常
+            client.use_encrypted_endpoint = True
+        _install_metadata_mode(client, source)
+        return client
 
     def client(self, source):
         with self._lock:
@@ -198,6 +212,238 @@ class ClientManager:
 
 
 MANAGER = ClientManager()
+
+# ---------------------------------------------------------------------------
+# 两阶段搜索：元数据模式 + 点击懒解析
+#
+# musicdl 各源 _search 的结构统一：1 次请求拿搜索列表，然后逐首调用
+# _parsewiththirdpartapis/_parsewithofficialapiv1 试十几个解析接口拿直链
+# （每首最长几十秒）——这是搜索慢、条数少的根源。
+# 这里把 parse 方法替换成只提取元数据（歌名/歌手/专辑/封面/时长）的版本，
+# _search 就变成纯列表请求：每源一页 50 条约 1-3 秒、多页并行拉满 100 条。
+# 原始 search_result 存在 SongInfo.raw_data 里，点击播放/下载时
+# _resolve_track 再调用类上的原始 parse 方法只解析这一首。
+# ---------------------------------------------------------------------------
+LAZY_URL = 'http://lazy.invalid/pending.mp3'
+
+
+def _clean_text(v):
+    return re.sub(r'<[^>]+>', '', str(v or '')).strip()
+
+
+def _fmt_duration(sec):
+    try:
+        sec = int(float(sec))
+    except Exception:
+        return ''
+    if sec <= 0:
+        return ''
+    return f'{sec // 60}:{sec % 60:02d}'
+
+
+def _join_names(v):
+    if isinstance(v, list):
+        names = []
+        for item in v:
+            if isinstance(item, dict):
+                names.append(_clean_text(item.get('name') or item.get('title')))
+            else:
+                names.append(_clean_text(item))
+        return ' / '.join(n for n in names if n)
+    if isinstance(v, dict):
+        return _clean_text(v.get('name') or v.get('title'))
+    return _clean_text(v)
+
+
+def _meta_fields(source, sr):
+    """从各源原始 search_result 提取 (歌名, 歌手, 专辑, 封面, 时长秒, id)。"""
+    if not isinstance(sr, dict):
+        return '', '', '', '', 0, ''
+    g = sr.get
+    if source == 'KuwoMusicClient':
+        cover = g('hts_MVPIC') or g('albumpic') or g('pic') or ''
+        if cover and not str(cover).startswith('http'):
+            cover = 'https://img4.kuwo.cn/star/albumcover/700/' + str(cover).lstrip('/')
+        return (_clean_text(g('SONGNAME') or g('NAME') or g('name')),
+                _clean_text(g('ARTIST') or g('artist')),
+                _clean_text(g('ALBUM') or g('album')), cover,
+                g('DURATION') or g('duration'),
+                str(g('MUSICRID') or g('musicrid') or '').removeprefix('MUSIC_'))
+    if source == 'BodianMusicClient':
+        return (_clean_text(g('name') or g('SONGNAME')),
+                _join_names(g('artists')) or _clean_text(g('artist')),
+                _clean_text(g('album')), g('albumPic') or g('albumPic120') or '',
+                g('duration'), str(g('id') or g('musicRid') or ''))
+    if source == 'QQMusicClient':
+        album = g('album') if isinstance(g('album'), dict) else {}
+        alb_mid = album.get('mid') or g('albummid') or ''
+        cover = (f'https://y.gtimg.cn/music/photo_new/T002R800x800M000{alb_mid}.jpg'
+                 if alb_mid else '')
+        return (_clean_text(g('name') or g('title')),
+                _join_names(g('singer')),
+                _clean_text(album.get('name') or album.get('title') or g('albumname')),
+                cover, g('interval'), str(g('mid') or g('songmid') or g('id') or ''))
+    if source == 'NeteaseMusicClient':
+        al = g('al') if isinstance(g('al'), dict) else {}
+        return (_clean_text(g('name')), _join_names(g('ar')),
+                _clean_text(al.get('name')), al.get('picUrl') or '',
+                (g('dt') or 0) / 1000 if g('dt') else 0, str(g('id') or ''))
+    if source == 'FiveSingMusicClient':
+        return (_clean_text(g('songName')), _clean_text(g('singer')),
+                _clean_text(g('originSinger')), '', 0, str(g('songId') or ''))
+    if source == 'StreetVoiceMusicClient':
+        return (_clean_text(g('title')), _clean_text(g('artist')), '',
+                g('cover_url') or '', 0, str(g('song_id') or ''))
+    if source == 'JamendoMusicClient':
+        cover = g('cover') if isinstance(g('cover'), dict) else {}
+        cover_url = ''
+        if cover:
+            small = cover.get('small') if isinstance(cover.get('small'), dict) else {}
+            cover_url = small.get('size300') or small.get('size130') or small.get('size100') or ''
+        return (_clean_text(g('name')), _join_names(g('artist')),
+                _join_names(g('album')), cover_url, g('duration'), str(g('id') or ''))
+    if source == 'QianqianMusicClient':
+        return (_clean_text(g('title')), _join_names(g('artist')),
+                _clean_text(g('albumTitle')), g('pic') or '',
+                g('duration'), str(g('id') or g('assetId') or ''))
+    if source == 'JooxMusicClient':
+        images = g('images') if isinstance(g('images'), list) else []
+        cover = ''
+        for img in images:
+            if isinstance(img, dict) and img.get('url'):
+                cover = img['url']
+                if img.get('width', 0) >= 300:
+                    break
+        return (_clean_text(g('name')), _join_names(g('artist_list')),
+                _clean_text(g('album_name')), cover,
+                g('play_duration'), str(g('id') or ''))
+    if source == 'MiguMusicClient':
+        return (_clean_text(g('songName') or g('name')),
+                _join_names(g('singerList') or g('singers')),
+                _clean_text(g('albumName') or g('album')), g('cover') or g('pic') or '',
+                g('duration'), str(g('copyrightId') or g('id') or ''))
+    if source == 'KugouMusicClient':
+        return (_clean_text(g('SongName') or g('songname') or g('name')),
+                _clean_text(g('SingerName') or g('singername')),
+                _clean_text(g('AlbumName') or g('album_name')), '',
+                g('Duration') or g('duration'), str(g('FileHash') or g('hash') or g('id') or ''))
+    if source == 'SodaMusicClient':
+        track = {}
+        entity = g('entity') if isinstance(g('entity'), dict) else {}
+        if isinstance(entity.get('track'), dict):
+            track = entity['track']
+        return (_clean_text(track.get('name') or g('name')),
+                _join_names(track.get('artists')), '', '',
+                track.get('duration'), str(track.get('id') or g('id') or ''))
+    return (_clean_text(g('name') or g('title') or g('song_name')),
+            _join_names(g('artist') or g('singers')), _clean_text(g('album')),
+            g('cover_url') or g('cover') or '', g('duration'), str(g('id') or ''))
+
+
+def _install_metadata_mode(client, source):
+    """把 client 实例的 parse 方法换成元数据版；原始方法仍在类上供懒解析。"""
+    utils = sys.modules.get('musicdl.modules.utils')
+    SongInfo = getattr(utils, 'SongInfo', None)
+    if SongInfo is None:
+        return
+
+    def meta_parse(search_result=None, **_kw):
+        name, singers, album, cover, dur, ident = _meta_fields(source, search_result)
+        return SongInfo(
+            source=source, raw_data={'search': search_result, 'download': {}, 'lyric': {}},
+            song_name=name or '未知曲目', singers=singers or '未知艺人',
+            album=album, ext='', file_size='', identifier=ident or None,
+            duration_s=int(float(dur)) if dur else None,
+            duration=_fmt_duration(dur), lyric=None, cover_url=cover or None,
+            download_url=LAZY_URL, download_url_status={'ok': True, 'lazy': True})
+
+    for name in dir(client):
+        if name.startswith('_parsewith'):
+            setattr(client, name, meta_parse)
+
+
+def _is_lazy(song_info):
+    return getattr(song_info, 'download_url', None) == LAZY_URL
+
+
+def _resolve_track(entry, timeout=40):
+    """点击播放/下载时才解析直链+歌词：调用类上的原始 parse 方法。"""
+    song = entry['song_info']
+    if not _is_lazy(song):
+        return song
+    with entry['resolve_lock']:
+        song = entry['song_info']
+        if not _is_lazy(song):
+            return song
+        source = entry['source']
+        client = MANAGER.client(source)
+        sr = (getattr(song, 'raw_data', None) or {}).get('search')
+        result = {}
+
+        def work():
+            try:
+                cls = type(client)
+                flac = None
+                third = getattr(cls, '_parsewiththirdpartapis', None)
+                if third is not None:
+                    try:
+                        flac = third(client, search_result=sr, request_overrides={})
+                    except Exception:
+                        flac = None
+                resolved = None
+                for name in ('_parsewithofficialapiv1', '_parsewithofficialnonvipapiv1',
+                             '_parsewithofficialvipapiv1'):
+                    fn = getattr(cls, name, None)
+                    if fn is None:
+                        continue
+                    try:
+                        cand = fn(client, search_result=sr, song_info_flac=flac,
+                                  lossless_quality_is_sufficient=True,
+                                  request_overrides={})
+                    except TypeError:
+                        try:
+                            cand = fn(client, search_result=sr, song_info_flac=flac,
+                                      request_overrides={})
+                        except Exception:
+                            cand = None
+                    except Exception:
+                        cand = None
+                    if cand is not None and getattr(cand, 'with_valid_download_url', False) \
+                            and not _is_lazy(cand):
+                        resolved = cand
+                        break
+                    if resolved is None and cand is not None:
+                        resolved = cand
+                if (resolved is None or _is_lazy(resolved)
+                        or not getattr(resolved, 'with_valid_download_url', False)) \
+                        and flac is not None and not _is_lazy(flac) \
+                        and getattr(flac, 'with_valid_download_url', False):
+                    resolved = flac
+                result['song'] = resolved
+            except Exception as err:
+                result['error'] = err
+
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+        t.join(timeout)
+        resolved = result.get('song')
+        if resolved is not None and not _is_lazy(resolved) \
+                and getattr(resolved, 'with_valid_download_url', False):
+            # 保留元数据阶段的封面/歌名（解析版偶有缺失）
+            for field in ('cover_url', 'song_name', 'singers', 'album', 'duration'):
+                if not getattr(resolved, field, None) and getattr(song, field, None):
+                    setattr(resolved, field, getattr(song, field))
+            entry['song_info'] = resolved
+            headers = dict(getattr(client, 'default_download_headers', {}) or {})
+            headers.update(dict(getattr(resolved, 'default_download_headers', {}) or {}))
+            cookies = dict(getattr(client, 'default_download_cookies', {}) or {})
+            cookies.update(dict(getattr(resolved, 'default_download_cookies', {}) or {}))
+            entry['headers'], entry['cookies'] = headers, cookies
+            return resolved
+        print(f'[resolve] {source} 解析失败/超时: {result.get("error")}',
+              file=sys.stderr, flush=True)
+        return song
+
 
 
 # ---------------------------------------------------------------------------
@@ -224,6 +470,7 @@ class TrackRegistry:
                 'source': source,
                 'headers': headers,
                 'cookies': cookies,
+                'resolve_lock': threading.Lock(),
             }
         return token
 
@@ -262,6 +509,8 @@ def _track_payload(song_info, token):
         'cover_url': s(song_info.cover_url),
         'has_lyric': bool(getattr(song_info, 'lyric', None)),
         'lossless': ext in {'flac', 'wav', 'ape', 'alac'},
+        'lazy': _is_lazy(song_info),
+        'identifier': s(getattr(song_info, 'identifier', '')),
     }
 
 
@@ -413,8 +662,6 @@ def _search_stream_live(keyword, sources):
             msg = ''
         # 早停：结果已够多且等了够久，不再被最慢的源拖满超时；
             # 后台线程是 daemon，迟到结果直接丢弃。
-        if total >= 12 and time.time() - started > 12:
-            break
         if msg is None:
             break
         if not msg:
@@ -448,11 +695,20 @@ def _drain(buckets, cursors, source, seen, lock, emit):
                 # 按源隔离 id（不同源数字 id 可能撞车）；无 id 的不去重，
                 # 避免 identifier=None 把后续不同版本全误杀。
                 ident = (source, str(raw_ident)) if raw_ident else None
+                # 完全相同才去重：同源同 id，或同名+同歌手+同专辑（跨源）
+                triple = ('triple',
+                          _clean_text(getattr(song_info, 'song_name', '')).lower(),
+                          _clean_text(getattr(song_info, 'singers', '')).lower(),
+                          _clean_text(getattr(song_info, 'album', '')).lower())
                 with lock:
+                    if ident is not None and ident in seen:
+                        continue
+                    if triple[1] and triple in seen:
+                        continue
                     if ident is not None:
-                        if ident in seen:
-                            continue
                         seen.add(ident)
+                    if triple[1]:
+                        seen.add(triple)
                 token = REGISTRY.add(song_info, source)
                 emit('result', _track_payload(song_info, token))
                 emitted += 1
@@ -540,7 +796,7 @@ def run_download(download_id, token):
     if not entry:
         _set_dl(download_id, status='error', message='曲目已过期，请重新搜索')
         return
-    song = entry['song_info']
+    song = _resolve_track(entry)
     url = getattr(song, 'download_url', None)
     if url == 'mock://tone':
         source = entry['source']
@@ -721,13 +977,26 @@ def api_search():
                     headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
 
+@app.route('/api/resolve/<token>', methods=['POST'])
+def api_resolve(token):
+    '''点击播放/下载前调用：懒解析直链与歌词，返回更新后的曲目信息。'''
+    entry = REGISTRY.get(token)
+    if not entry:
+        return jsonify({'error': '曲目已过期，请重新搜索'}), 404
+    song = _resolve_track(entry)
+    if _is_lazy(song):
+        return jsonify({'error': '该曲目暂时解析不出播放地址，换一首或换个源试试',
+                        'track': _track_payload(song, token)}), 502
+    return jsonify({'ok': True, 'track': _track_payload(song, token)})
+
+
 @app.route('/api/stream/<token>')
 def api_stream(token):
     '''Proxy the upstream audio with Range support so <audio> can seek.'''
     entry = REGISTRY.get(token)
     if not entry:
         return 'expired', 404
-    song = entry['song_info']
+    song = _resolve_track(entry)
     url = getattr(song, 'download_url', None)
     if url == 'mock://tone':
         data = _mock_wav_bytes()
@@ -806,7 +1075,8 @@ def api_lyric(token):
     entry = REGISTRY.get(token)
     if not entry:
         return jsonify({'lyric': ''})
-    return jsonify({'lyric': getattr(entry['song_info'], 'lyric', '') or ''})
+    song = _resolve_track(entry)
+    return jsonify({'lyric': getattr(song, 'lyric', '') or ''})
 
 
 @app.route('/api/download', methods=['POST'])
@@ -859,13 +1129,23 @@ if __name__ == '__main__':
     print(f'  本机访问:   http://127.0.0.1:{port}')
     print(f'  手机访问:   http://<电脑局域网IP>:{port}（与电脑同一 Wi-Fi）\n')
     if not MOCK_MODE:
-        # 预热默认源 client（import+建 session 较慢），首搜不用等冷启动
+        # 预热默认源 client + 首页分类缓存，打开首页/切分类秒出
         def _prewarm():
-            for sid in SOURCE_ORDER:
-                if SUPPORTED_SOURCES[sid]['default']:
-                    try:
-                        MANAGER.client(sid)
-                    except Exception:
-                        pass
+            defaults = [sid for sid in SOURCE_ORDER if SUPPORTED_SOURCES[sid]['default']]
+            for sid in defaults:
+                try:
+                    MANAGER.client(sid)
+                except Exception:
+                    pass
+            for kw in ('热门歌曲', '排行榜热歌', '经典老歌', '抖音热歌', '周杰伦'):
+                try:
+                    collected = []
+                    for msg in _search_stream_live(kw, defaults):
+                        if msg.startswith('event: result'):
+                            collected.append(json.loads(msg.split('data: ', 1)[1]))
+                    _cache_put(kw, defaults, collected)
+                    print(f'[prewarm] {kw}: {len(collected)} 首', flush=True)
+                except Exception as err:
+                    print(f'[prewarm] {kw} 失败: {err}', file=sys.stderr, flush=True)
         threading.Thread(target=_prewarm, daemon=True).start()
     app.run(host=host, port=port, threaded=True, debug=False)

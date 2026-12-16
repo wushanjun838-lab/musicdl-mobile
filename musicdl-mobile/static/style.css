@@ -546,3 +546,109 @@ body:not(.is-playing) .card.playing::after,body:not(.is-playing) .big-cover.play
   .bottom-nav{background:rgba(48,30,20,.96)}
   .mini-player{background:rgba(48,30,20,.96)}
 }
+
+/* ================= v6：毛玻璃明显化 + 专辑横滑 + 车机式大触控 =================
+   参考：liquid-glass 玻璃配方（半透 tint + blur20 saturate160 brightness110
+   + 1px 亮边 + 内高光 + 彩色光晕底）、简音的液态玻璃/弹簧/封面取色流光、
+   Bramus/Addy Osmani cover-flow（scroll-snap 居中）、车机大卡片大按钮。 */
+.bg{background:
+  radial-gradient(640px 520px at 88% -8%,rgba(255,138,42,.62),transparent 64%),
+  radial-gradient(560px 480px at -12% 20%,rgba(255,84,96,.40),transparent 66%),
+  radial-gradient(600px 520px at 108% 76%,rgba(255,176,66,.48),transparent 66%),
+  radial-gradient(540px 460px at 6% 110%,rgba(196,84,160,.36),transparent 66%),
+  linear-gradient(180deg,#2a1810,#1a110c 55%,#130d0a)}
+.topbar,.bottom-nav,.mini-player{
+  background:linear-gradient(135deg,rgba(255,226,196,.20),rgba(255,226,196,.08));
+  backdrop-filter:blur(28px) saturate(190%) brightness(1.12);
+  -webkit-backdrop-filter:blur(28px) saturate(190%) brightness(1.12);
+  border:1px solid rgba(255,240,220,.34);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.65),inset 0 -1px 0 rgba(255,255,255,.14),
+    0 18px 44px rgba(0,0,0,.42)}
+.cat{background:linear-gradient(135deg,rgba(255,226,196,.18),rgba(255,226,196,.07));
+  backdrop-filter:blur(16px) saturate(170%);-webkit-backdrop-filter:blur(16px) saturate(170%);
+  border:1px solid rgba(255,240,220,.26);min-height:48px;font-size:16px;padding:0 22px}
+.card{background:linear-gradient(135deg,rgba(255,230,205,.17),rgba(255,230,205,.06));
+  border:1px solid rgba(255,240,220,.24);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.5),inset 0 -1px 0 rgba(255,255,255,.08),
+    0 12px 30px rgba(0,0,0,.30);min-height:84px}
+.card::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(115deg,rgba(255,255,255,.20) 0%,transparent 34%)}
+.card-name{font-size:17px}
+.card-btn{width:46px;height:56px}
+.tile,.mine-card{background:linear-gradient(135deg,rgba(255,230,205,.18),rgba(255,230,205,.07));
+  border:1px solid rgba(255,240,220,.26);
+  backdrop-filter:blur(16px) saturate(170%);-webkit-backdrop-filter:blur(16px) saturate(170%)}
+.search{background:rgba(20,12,8,.42);border:1px solid rgba(255,240,220,.22);
+  backdrop-filter:blur(18px) saturate(170%);-webkit-backdrop-filter:blur(18px) saturate(170%)}
+.chip{background:linear-gradient(135deg,rgba(255,226,196,.16),rgba(255,226,196,.06));
+  border:1px solid rgba(255,240,220,.22)}
+.ctrl{width:66px;height:66px;background:linear-gradient(135deg,rgba(255,230,205,.22),rgba(255,230,205,.08));
+  border:1px solid rgba(255,240,220,.32);
+  backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%)}
+.ctrl.play{width:86px;height:86px}
+.lyrics{background:linear-gradient(135deg,rgba(255,230,205,.13),rgba(255,230,205,.05));
+  backdrop-filter:blur(18px) saturate(170%);-webkit-backdrop-filter:blur(18px) saturate(170%);
+  border:1px solid rgba(255,240,220,.24)}
+body.resolving .mini-play{animation:resolving-pulse 1s ease-in-out infinite}
+@keyframes resolving-pulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.35)}}
+
+/* 首页专辑横滑 carousel */
+.home-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.home-head .section-title{margin-top:6px}
+.home-status{font-size:13px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.carousel{display:flex;gap:16px;overflow-x:auto;overflow-y:visible;
+  scroll-snap-type:x mandatory;scroll-padding:0 18%;
+  padding:14px 18% 20px;margin:0 -16px;
+  scrollbar-width:none;-webkit-overflow-scrolling:touch;
+  overscroll-behavior-x:contain;touch-action:pan-x pan-y}
+.carousel::-webkit-scrollbar{display:none}
+.album-card{flex:0 0 64%;max-width:270px;scroll-snap-align:center;
+  display:flex;flex-direction:column;gap:8px;text-align:left;color:var(--text);
+  will-change:transform,opacity;transition:opacity .18s ease}
+.album-cover{position:relative;display:block;width:100%;aspect-ratio:1;border-radius:30px;
+  overflow:hidden;background:linear-gradient(135deg,rgba(255,180,107,.5),rgba(255,107,157,.45));
+  border:1px solid rgba(255,240,220,.4);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.65),0 24px 48px rgba(0,0,0,.45)}
+.album-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.album-cover .cover-fallback{position:absolute;inset:0}
+.album-cover::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:2;
+  background:linear-gradient(160deg,rgba(255,255,255,.28) 0%,transparent 38%),
+             linear-gradient(0deg,rgba(20,10,6,.42),transparent 46%)}
+.album-play{position:absolute;z-index:3;right:14px;bottom:14px;width:56px;height:56px;
+  border-radius:50%;display:grid;place-items:center;
+  background:rgba(255,255,255,.92);color:#2a1a10;
+  box-shadow:inset 0 1px 0 #fff,0 12px 26px rgba(0,0,0,.4);
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.album-card.center .album-play{background:var(--accent-grad)}
+.album-name{font-size:19px;font-weight:800;line-height:1.25;padding:0 4px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.album-artist{font-size:14px;color:var(--text-2);padding:0 4px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.load-more{text-align:center;font-size:13px;color:var(--text-2);padding:16px 0 6px}
+
+/* 骨架屏：点击后立即有渲染反馈 */
+.skeleton{pointer-events:none}
+.skeleton .card-cover,.skeleton .album-cover{
+  background:linear-gradient(110deg,rgba(255,230,205,.14) 30%,rgba(255,255,255,.30) 50%,rgba(255,230,205,.14) 70%);
+  background-size:200% 100%;animation:sk-shimmer 1.2s linear infinite}
+.sk-line{height:16px;border-radius:8px;margin:8px 0;
+  background:linear-gradient(110deg,rgba(255,230,205,.14) 30%,rgba(255,255,255,.30) 50%,rgba(255,230,205,.14) 70%);
+  background-size:200% 100%;animation:sk-shimmer 1.2s linear infinite}
+.sk-line.w60{width:60%}.sk-line.w40{width:40%}
+@keyframes sk-shimmer{to{background-position:-200% 0}}
+
+/* Orbix 式标准化（拆逻辑不照搬）：统一规格令牌——圆角三档、间距 8 倍数、
+   字号层级 22/17/15/13、每屏一个主 CTA、克制用色（暖橙只给选中/播放）。 */
+:root{--r-lg:28px;--r-md:20px;--r-sm:14px;--sp:16px}
+.section-title{font-size:22px;font-weight:800;letter-spacing:.2px;margin:22px 0 12px}
+.home-head .section-title{margin-top:8px}
+.card{border-radius:var(--r-md);padding:12px 14px}
+.tile{border-radius:var(--r-md);padding:18px}
+.tile h3{font-size:18px}
+.cat{border-radius:999px}
+.nav-item{font-size:13px}
+.card-sub{font-size:13px}
+.mine-card{border-radius:var(--r-md)}
+/* carousel 居中修正：固定卡宽 + 两侧等宽留白，首卡即居中、两侧露出 */
+.carousel{padding:14px calc(50% - 128px) 20px;scroll-padding:0}
+.album-card{flex:0 0 256px;max-width:72vw}

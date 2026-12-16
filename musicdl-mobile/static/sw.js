@@ -1,10 +1,12 @@
 'use strict';
-/* 声轨 PWA Service Worker：只缓存应用外壳，绝不缓存 /api/（搜索/音频/封面/歌词/下载）。 */
-const CACHE = 'shenggui-shell-v5';
+/* 声轨 PWA Service Worker v6：只缓存应用外壳，绝不缓存 /api/。
+   静态资源网络优先（新版立即生效，避免新 HTML 配旧 JS/CSS 点击无反应），
+   离线时回退缓存。 */
+const CACHE = 'shenggui-shell-v6';
 const SHELL = [
   '/',
-  '/static/style.css',
-  '/static/app.js',
+  '/static/style.css?v=6',
+  '/static/app.js?v=6',
   '/manifest.webmanifest',
   '/static/icons/icon-192.png',
   '/static/icons/icon-512.png',
@@ -28,36 +30,20 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  // 接口与跨域请求一律直连网络，不进缓存
   if (event.request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
     return;
   }
-  // 页面导航：网络优先，离线时回退到缓存外壳
-  if (event.request.mode === 'navigate') {
-    event.respondWith(
-      fetch(event.request)
-        .then((resp) => {
-          const copy = resp.clone();
-          caches.open(CACHE).then((cache) => cache.put('/', copy));
-          return resp;
-        })
-        .catch(() => caches.match('/'))
-    );
-    return;
-  }
-  // 静态资源：缓存优先，后台更新
+  // 网络优先，成功后更新缓存；失败回退缓存（离线可用）
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const network = fetch(event.request)
-        .then((resp) => {
-          if (resp.ok) {
-            const copy = resp.clone();
-            caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-          }
-          return resp;
-        })
-        .catch(() => cached);
-      return cached || network;
-    })
+    fetch(event.request)
+      .then((resp) => {
+        if (resp.ok) {
+          const copy = resp.clone();
+          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+        }
+        return resp;
+      })
+      .catch(() => caches.match(event.request, { ignoreSearch: true })
+        .then((cached) => cached || caches.match('/')))
   );
 });
