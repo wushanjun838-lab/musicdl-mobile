@@ -39,9 +39,9 @@ const FALLBACK_SOURCES = [
   { id: 'KuwoMusicClient', label: '酷我音乐', default: true },
   { id: 'BodianMusicClient', label: '波点音乐', default: true },
   { id: 'NeteaseMusicClient', label: '网易云音乐', default: true },
-  { id: 'JooxMusicClient', label: 'JOOX', default: true },
-  { id: 'FiveSingMusicClient', label: '5sing', default: true },
-  { id: 'JamendoMusicClient', label: 'Jamendo', default: true },
+  { id: 'JooxMusicClient', label: 'JOOX 音乐', default: true },
+  { id: 'FiveSingMusicClient', label: '5sing 原创', default: true },
+  { id: 'JamendoMusicClient', label: 'Jamendo 独立音乐', default: true },
 ];
 
 /* ---------------- 访问密码（后端设了 MUSICDL_ACCESS_PASSWORD 时） ---------------- */
@@ -138,14 +138,14 @@ function relevanceScore(t, q) {
   if (singers === kw) score += 60;
   else if (singers.includes(kw) && name !== kw) score += 35;
   if (album.includes(kw) && name !== kw) score += 5;
-  score += ({Kuwo:34,JOOX:32,Bodian:18}[t.source]||0); // 完整版源优先，波点易试听降权
+  score += ({Kuwo:34,JOOX:32,Netease:30,Bodian:18}[t.source]||0); // 完整版源优先，波点易试听降权
   if (t.playable) score += 40;
   try{if(qualityPref==='lossless'&&t.lossless)score+=25;if(qualityPref==='standard'&&!t.lossless)score+=8}catch{}
   if (t.duration) score += 2;
   if (t.cover_url) score += 4;
   if (t.album) score += 3;
   // 翻唱/伴奏/现场等版本降权（关键词本身包含时不降）
-  const penalize = ['翻唱', '伴奏', 'cover', 'live', '现场', 'remix', 'dj', '铃声', '纯音乐版'];
+  const penalize = ['翻唱', '伴奏', 'cover', 'live', '现场', 'remix', 'dj', '铃声', '纯音乐版', '串烧', '合集', '慢摇', '游戏带', '钢琴版', '纯音乐'];
   for (const w of penalize) {
     if (!kw.includes(w) && (name.includes(w) || album.includes(w))) score -= 18;
   }
@@ -355,7 +355,7 @@ function addCard(t, container) {
       <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
     </div>
     <div class="card-main">
-      <div class="card-name">${esc(t.song_name)}${rank === 1 ? ' <span class="hot-tag">HOT</span>' : ''}</div>
+      <div class="card-name">${esc(t.song_name)}${rank === 1 ? ' <span class="hot-tag">热</span>' : ''}</div>
       <div class="card-artist">${esc(t.singers)}</div>
       <div class="card-meta">${meta}</div>
     </div>
@@ -433,6 +433,7 @@ async function play(token, skipCount = 0) {
   $('#playerAlbum').textContent = t.album ? `${t.album} · 专辑` : '';
   $('#playerSource').textContent = t.source_label || t.source || '';
   $('#qualityLabel').textContent = t.lossless ? '无损音质' : (t.ext ? t.ext.toUpperCase() + ' 音质' : '音质');
+  const _hr = $('#hiresTag'); if (_hr) _hr.style.display = t.lossless ? '' : 'none';
   syncPlayerFav(t);
   const bigEl = $('#bigCover');
   bigEl.classList.remove('track-in'); void bigEl.offsetWidth; bigEl.classList.add('track-in');
@@ -522,8 +523,10 @@ audio.addEventListener('ended', () => {
   else step(1);
 });
 function syncPlayerFav(t) {
-  const b = $('#playerFavBtn');
-  if (b && t) b.classList.toggle('on', isFav(t));
+  if (!t) return;
+  ['#playerFavBtn', '#favActionBtn'].forEach((sel) => {
+    const b = $(sel); if (b) b.classList.toggle('on', isFav(t));
+  });
 }
 let audioErrSkips = 0;
 audio.addEventListener('error', () => {
@@ -721,13 +724,16 @@ $('#shareBtn').addEventListener('click', async () => {
     else { await navigator.clipboard.writeText(`${text} ${location.href}`); toast('已复制分享链接'); }
   } catch { /* 用户取消分享 */ }
 });
-$('#playlistBtn').addEventListener('click', () => {
-  closePlayer();
-  toast(queue.length ? `播放列表共 ${queue.length} 首` : '播放列表为空');
-  const el = document.querySelector('#results .card.playing') || document.querySelector('.hot-head');
-  if (el) setTimeout(() => el.scrollIntoView({ behavior: REDUCED_MOTION ? 'auto' : 'smooth', block: 'center' }), 80);
+$('#playlistBtn').addEventListener('click', () => { if (typeof openQueue === 'function') openQueue(); });
+$('#playerMoreBtn').addEventListener('click', () => {
+  if (typeof openAction === 'function') openAction('更多', [
+    { label: '歌词海报', fn: () => $('#posterBtn').click() },
+    { label: '车载模式', fn: () => $('#playerCarBtn').click() },
+    { label: '专注模式', fn: () => $('#focusBtn').click() },
+    { label: '下载列表', fn: openDownloads },
+  ]); else openDownloads();
 });
-$('#playerMoreBtn').addEventListener('click', openDownloads);
+$('#favActionBtn').addEventListener('click', () => $('#playerFavBtn').click());
 
 /* ---------------- 歌词 ---------------- */
 let lyricLines = [];
@@ -1396,7 +1402,7 @@ async function initApp() {
   });
   const hour = new Date().getHours();
   $('#greetTitle').textContent = hour < 6 ? '夜深了' : hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好';
-  const gs=$('#greetSub'); if(gs) gs.textContent = 'Your music, freshly picked';
+  const gs=$('#greetSub'); if(gs) gs.textContent = '为你精选的好音乐';
   $('#bellBtn').addEventListener('click', () => toast('暂无新通知'));
   $('#homeSearch').addEventListener('click', () => { haptic(); switchView('search'); });
   const scrollToHot = () => {
@@ -1572,9 +1578,9 @@ async function openArtist(name){
   const list=await searchCollect(name,40);
   const box=$('#detailList');if(!box)return;
   const albums=[...new Map(list.filter(t=>t.album&&t.album!=='NULL').map(t=>[t.album,t])).values()].slice(0,8);
-  box.innerHTML='<h3 class="detail-sub">Top Songs</h3><div id="arSongs"></div>'+
-    (albums.length?'<h3 class="detail-sub">Albums</h3><div class="shelf" id="arAlbums"></div>':'')+
-    '<h3 class="detail-sub">Similar Artists</h3><div class="avatar-row" id="arSimilar"></div>';
+  box.innerHTML='<h3 class="detail-sub">热门歌曲</h3><div id="arSongs"></div>'+
+    (albums.length?'<h3 class="detail-sub">专辑</h3><div class="shelf" id="arAlbums"></div>':'')+
+    '<h3 class="detail-sub">相似歌手</h3><div class="avatar-row" id="arSimilar"></div>';
   const sim=[...new Map(list.map(t=>[firstSinger(t),t])).values()].filter(t=>firstSinger(t)&&firstSinger(t)!==name).slice(0,8);
   const sr=$('#arSimilar');if(sr)sim.forEach(t=>{const b=document.createElement('button');b.type='button';b.className='avatar-item';b.innerHTML=`<span class="av">${coverImg(t)}</span><small>${esc(firstSinger(t))}</small>`;b.onclick=()=>openArtist(firstSinger(t));sr.appendChild(b)});
   detailTrackList(list.slice(0,20),$('#arSongs'));
@@ -2405,7 +2411,7 @@ function toast(msg){const el=$('#toast');el.textContent=msg;el.classList.add('sh
   syncOb();
 
   /* 浏览全部 genre */
-  const GENRES=[['Pop','流行热歌','linear-gradient(135deg,#ec4899,#db2777)'],['Hip-Hop','说唱','linear-gradient(135deg,#f97316,#dc2626)'],['Rock','经典摇滚','linear-gradient(135deg,#4f46e5,#7c3aed)'],['Electronic','电子音乐','linear-gradient(135deg,#0891b2,#2563eb)'],['Jazz','爵士乐','linear-gradient(135deg,#0f766e,#65a30d)'],['R&B','R&B','linear-gradient(135deg,#be123c,#581c87)'],['Country','民谣','linear-gradient(135deg,#ea580c,#92400e)'],['Soundtracks','影视原声','linear-gradient(135deg,#db2777,#6d28d9)'],['Latin','拉丁音乐','linear-gradient(135deg,#2563eb,#7c3aed)'],['Chill','治愈系歌曲','linear-gradient(135deg,#059669,#0e7490)']];
+  const GENRES=[['流行','流行热歌','linear-gradient(135deg,#ec4899,#db2777)'],['说唱','说唱','linear-gradient(135deg,#f97316,#dc2626)'],['摇滚','经典摇滚','linear-gradient(135deg,#4f46e5,#7c3aed)'],['电子','电子音乐','linear-gradient(135deg,#0891b2,#2563eb)'],['爵士','爵士乐','linear-gradient(135deg,#0f766e,#65a30d)'],['R&B','R&B','linear-gradient(135deg,#be123c,#581c87)'],['民谣','民谣','linear-gradient(135deg,#ea580c,#92400e)'],['原声','影视原声','linear-gradient(135deg,#db2777,#6d28d9)'],['拉丁','拉丁音乐','linear-gradient(135deg,#2563eb,#7c3aed)'],['治愈','治愈系歌曲','linear-gradient(135deg,#059669,#0e7490)']];
   const gg=$('#genreGrid');
   GENRES.forEach(([label,q,bg])=>{const b=document.createElement('button');b.type='button';
     b.className='genre-tile';b.style.background=bg;b.textContent=label;
@@ -2425,9 +2431,9 @@ function toast(msg){const el=$('#toast');el.textContent=msg;el.classList.add('sh
     if (typeof renderHomeRecent === 'function') renderHomeRecent(allResults.length ? sortedResults() : null);
     const stats=$('#profileStats');
     if(stats)stats.innerHTML=
-      `<div><strong>${myPlaylists().length}</strong><small>Playlists</small></div>
-       <div><strong>${lsGet(LS_FAVS).length}</strong><small>Followers</small></div>
-       <div><strong>${lsGet(LS_HISTORY).length}</strong><small>Following</small></div>`;
+      `<div><strong>${myPlaylists().length}</strong><small>歌单</small></div>
+       <div><strong>${lsGet(LS_FAVS).length}</strong><small>收藏</small></div>
+       <div><strong>${lsGet(LS_HISTORY).length}</strong><small>播放记录</small></div>`;
   };
   renderRecentGrid();
   const _record=recordHistory;
@@ -2437,7 +2443,7 @@ function toast(msg){const el=$('#toast');el.textContent=msg;el.classList.add('sh
   const applyGlass=id=>{document.documentElement.dataset.glass=id;
     try{localStorage.setItem('shenggui_glass',id)}catch{}
     document.querySelectorAll('#glassPicker button').forEach(b=>b.classList.toggle('on',b.dataset.glass===id))};
-  document.querySelectorAll('#glassPicker button').forEach(b=>b.onclick=()=>{applyGlass(b.dataset.glass);toast('Liquid Glass：'+b.textContent)});
+  document.querySelectorAll('#glassPicker button').forEach(b=>b.onclick=()=>{applyGlass(b.dataset.glass);toast('液态玻璃：'+b.textContent)});
   try{applyGlass(localStorage.getItem('shenggui_glass')||'standard')}catch{applyGlass('standard')}
   const bindToggle=(id,key,cls,label)=>{
     const btn=$(id);if(!btn)return;let on=false;
@@ -2456,7 +2462,10 @@ function toast(msg){const el=$('#toast');el.textContent=msg;el.classList.add('sh
   const vol=$('#volumeBar');
   vol.addEventListener('input',()=>{audio.volume=vol.value/100});
   const syncUpNext=()=>{const i=queue.indexOf(currentToken);
-    const n=tracks.get(queue[i+1]);$('#upNextTitle').textContent=n?n.song_name:'—'};
+    const n=tracks.get(queue[i+1]);
+    $('#upNextTitle').textContent=n?`${n.song_name} - ${n.singers}`:'—';
+    const c=$('#upNextCount');if(c)c.textContent=queue.length?`${Math.max(i+1,1)}/${queue.length}`:'';
+    const cov=$('#upNextCover');if(cov&&n)setCover(cov,n,false)};
   audio.addEventListener('play',syncUpNext);setInterval(syncUpNext,3000);syncUpNext();
   $('#upNextBtn').onclick=()=>openQueue();
   $('#shuffleBtn').onclick=()=>$('#miniShuffleBtn').click();
@@ -2478,7 +2487,7 @@ function toast(msg){const el=$('#toast');el.textContent=msg;el.classList.add('sh
     const empty=msg=>{body.innerHTML=`<div class="placeholder"><div class="placeholder-viz">♪</div>
       <p>${msg}</p><button class="glass-pill empty-action" type="button" onclick="switchView('home')">去首页</button></div>`};
     if(tab==='playlists'){const pls=myPlaylists();
-      const names=['Favorites','Late Night Drive','Gym','Chill Vibes','Focus Flow','Acoustic Covers'];
+      const names=['我的收藏','深夜驾驶','健身运动','放松氛围','专注时光','不插电翻唱'];
       CURATED_PLAYLISTS.forEach((pl,i)=>{const card=groupCard(names[i]||pl.name,`${[128,42,57,36,24,19][i]||40} songs`,(typeof sortedResults==='function'?sortedResults()[i*3]:null),()=>openPlaylist(pl));
         card.classList.add('library-row');const more=document.createElement('span');more.className='library-more';more.textContent='···';card.appendChild(more);
         body.appendChild(card);

@@ -613,7 +613,7 @@ def _relevance_score(song_info, keyword, source):
     elif kw in singers and name != kw: score += 35
     if getattr(song_info, 'cover_url', None): score += 4
     if getattr(song_info, 'duration', None): score += 2
-    for w in ('翻唱', '伴奏', 'cover', 'live', '现场', 'remix', 'dj', '铃声'):
+    for w in ('翻唱', '伴奏', 'cover', 'live', '现场', 'remix', 'dj', '铃声', '串烧', '合集', '慢摇', '游戏带', '钢琴版'):
         if w not in kw and (w in name or w in album): score -= 18
     if source == 'FiveSingMusicClient': score -= 25
     return score
