@@ -19,17 +19,20 @@ function haptic() { if (!REDUCED_MOTION && navigator.vibrate) { try { navigator.
 const ICON_PLAY = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>';
 const ICON_HEART = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M12 20.5C6 16.5 3 13.3 3 9.6 3 6.9 5 5 7.5 5c1.8 0 3.4 1 4.5 2.6C13.1 6 14.7 5 16.5 5 19 5 21 6.9 21 9.6c0 3.7-3 6.9-9 10.9z" fill="currentColor"/></svg>';
-const ICON_DL = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3v11m0 0l-4.5-4.5M12 14l4.5-4.5M4.5 19.5h15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_DL = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 14l4.5-4.5M4.5 19.5h15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /* 封面走后端代理优先（防盗链/直连失败），失败再直连，最后留占位 */
 const coverSrc = (t) => `/api/cover/${encodeURIComponent(t.token)}`;
 function bindCoverError(img, t) {
   if (!img) return;
   img.addEventListener('error', () => {
-    if (!img.dataset.direct && t.cover_url) { img.dataset.direct = '1'; img.src = t.cover_url; }
+    if (!img.dataset.retry) { img.dataset.retry='1'; img.src=coverSrc(t)+'?r=1'; }
+    else if (!img.dataset.direct && t.cover_url) { img.dataset.direct = '1'; img.src = t.cover_url; }
     else img.remove();
   });
 }
+const _coverPreloaded=new Set();
+function preloadCovers(list){(list||[]).slice(0,16).forEach(t=>{if(t.cover_url&&!_coverPreloaded.has(t.token)){_coverPreloaded.add(t.token);const i=new Image();i.src=coverSrc(t);}})}
 
 /* ---------------- 音乐源 ---------------- */
 const FALLBACK_SOURCES = [
@@ -136,7 +139,7 @@ function relevanceScore(t, q) {
   if (singers === kw) score += 60;
   else if (singers.includes(kw) && name !== kw) score += 35;
   if (album.includes(kw) && name !== kw) score += 5;
-  if (['Kuwo', 'Bodian', 'JOOX'].includes(t.source)) score += 30; // 解析成功率高的源优先
+  score += ({Kuwo:34,JOOX:32,Bodian:18}[t.source]||0); // 完整版源优先，波点易试听降权
   if (t.playable) score += 40;
   if (t.duration) score += 2;
   if (t.cover_url) score += 4;
@@ -170,6 +173,7 @@ function renderResults(resetScroll) {
     more.textContent = sorted.length > n
       ? `已显示 ${n} / ${sorted.length} 首，下滑继续加载` : '';
   }
+  preloadCovers(sorted);
   renderCarousel(sorted);
   if (resetScroll) $('#resultsWrap').scrollTop = 0;
 }
@@ -244,7 +248,7 @@ function runSearch(keyword) {
   });
   es.addEventListener('verified', (ev) => {
     try { const d = JSON.parse(ev.data); const t = tracks.get(d.token);
-      if (t) { t.playable = true; t.pending = false; t._score = relevanceScore(t, q); scheduleRender(); } } catch {}
+      if (t) { t.playable = true; t.pending = false; } } catch {}
   });
   es.addEventListener('remove', (ev) => {
     try { const d = JSON.parse(ev.data);
@@ -313,7 +317,7 @@ function addCard(t, container) {
     <span class="card-rank" aria-hidden="true">${rank}</span>
     <div class="card-cover">
       <span class="cover-fallback">♪</span>
-      ${t.cover_url ? `<img src="${coverSrc(t)}" loading="lazy" alt="" referrerpolicy="no-referrer">` : ''}
+      ${t.cover_url ? `<img src="${coverSrc(t)}" loading="${rank<=12?'eager':'lazy'}" fetchpriority="${rank<=8?'high':'auto'}" decoding="async" alt="" referrerpolicy="no-referrer">` : ''}
       <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
     </div>
     <div class="card-main">
@@ -521,7 +525,24 @@ audio.addEventListener('ended', syncPlayIcons);
 const fmt = (s) => (!isFinite(s) || s < 0 ? '0:00' : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
 function updateSeekFill(pct) { $('#seekBar').style.setProperty('--p', pct + '%'); }
 
-audio.addEventListener('loadedmetadata', () => { $('#durTime').textContent = fmt(audio.duration); });
+function metaSec(t){const a=String(t?.duration||'').split(':').map(Number);return a.length&&a.every(isFinite)?a.reduce((x,y)=>x*60+y,0):0}
+function switchSource(t){
+  const alts=allResults.filter(x=>x.token!==t.token&&x.song_name===t.song_name&&x.singers===t.singers&&!x._resolveFailed)
+    .sort((a,b)=>({Kuwo:0,JOOX:1,Bodian:2}[a.source]??3)-({Kuwo:0,JOOX:1,Bodian:2}[b.source]??3));
+  if(alts.length){toast(`已切换到${alts[0].source_label||alts[0].source}完整版`);play(alts[0].token);return true}
+  return false;
+}
+audio.addEventListener('loadedmetadata', () => {
+  $('#durTime').textContent = fmt(audio.duration);
+  const t=tracks.get(currentToken);
+  if(t&&audio.duration>0&&audio.duration<45&&metaSec(t)>=90&&!t._previewSwitched){
+    t._previewSwitched=true;t._resolveFailed=true;
+    toast('这是30秒试听，正在切换完整版…');
+    if(!switchSource(t)) step(1);
+  }
+});
+const _srcEl=$('#playerSource');
+if(_srcEl){_srcEl.title='点此切换来源';_srcEl.style.cursor='pointer';_srcEl.addEventListener('click',()=>{const t=tracks.get(currentToken);if(t&&!switchSource(t))toast('没有其他来源版本')})}
 audio.addEventListener('timeupdate', () => {
   const d = audio.duration || 0;
   const c = audio.currentTime || 0;
@@ -987,13 +1008,11 @@ document.addEventListener('keydown', (e) => {
 /* ---------------- App 结构：首页 / 搜索 / 我的 ---------------- */
 const CATEGORIES = [
   { label: '推荐', q: '热门歌曲' },
-  { label: '排行榜', q: '排行榜热歌' },
-  { label: '新歌', q: '新歌' },
-  { label: '经典', q: '经典老歌' },
-  { label: '抖音热歌', q: '抖音热歌' },
-  { label: '伤感', q: '伤感情歌' },
-  { label: '周杰伦', q: '周杰伦' },
-  { label: '治愈', q: '治愈系歌曲' },
+  { label: '歌单', q: '精选歌单' },
+  { label: '榜单', q: '排行榜热歌' },
+  { label: '专辑', q: '经典专辑' },
+  { label: '歌手', q: '周杰伦' },
+  { label: '电台', q: '治愈系歌曲' },
 ];
 const TILES = [
   { title: '周杰伦', sub: '晴天 · 稻香 · 夜曲', q: '周杰伦', glow: 'rgba(255,150,60,.85)' },
@@ -1004,9 +1023,11 @@ const TILES = [
 let currentView = 'home';
 
 function switchView(view) {
+  const navView = view;
+  if (view === 'library') view = 'mine';
   currentView = view;
   document.querySelectorAll('.nav-item').forEach((b) => {
-    const on = b.dataset.view === view;
+    const on = b.dataset.view === navView;
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
@@ -1025,7 +1046,7 @@ function switchView(view) {
 
 function selectCategory(cat, btn) {
   document.querySelectorAll('.cat').forEach((b) => b.classList.toggle('on', b === btn));
-  $('#homeSectionTitle').innerHTML = '<i aria-hidden="true"></i>歌单专辑';
+  $('#homeSectionTitle').textContent = '精选歌单';
   runSearch(cat.q);
 }
 
@@ -1197,7 +1218,35 @@ function updateCarouselFx() {
   }, { passive: true });
 })();
 
+const THEMES=[
+ {id:'green',label:'简约高级绿'},{id:'navy',label:'深蓝暖黄'},{id:'fluid',label:'流体橙蓝'},
+ {id:'aurora',label:'极光蓝青'},{id:'purple',label:'紫色梦幻'}];
+function applyTheme(id){
+  if(!THEMES.some(t=>t.id===id)) id='green';
+  document.documentElement.dataset.theme=id;
+  try{localStorage.setItem('shenggui_theme',id)}catch{}
+  document.querySelectorAll('.theme-opt').forEach(b=>{
+    const on=b.dataset.theme===id;b.classList.toggle('on',on);b.setAttribute('aria-checked',on?'true':'false')});
+}
+function initThemes(){
+  const wrap=$('#themePicker'); if(!wrap) return;
+  wrap.innerHTML='';
+  THEMES.forEach(t=>{
+    const b=document.createElement('button');b.type='button';b.className='theme-opt';
+    b.dataset.theme=t.id;b.setAttribute('role','radio');
+    b.innerHTML=`<span class="theme-swatch sw-${t.id}"></span><span>${t.label}</span>`;
+    b.addEventListener('click',()=>{applyTheme(t.id);toast('已切换为'+t.label)});
+    wrap.appendChild(b);
+  });
+  let saved='green';try{saved=localStorage.getItem('shenggui_theme')||'green'}catch{}
+  applyTheme(saved);
+}
+try{applyTheme(localStorage.getItem('shenggui_theme')||'green')}catch{applyTheme('green')}
+
 async function initApp() {
+  initThemes();
+  const now=new Date();
+  const gd=$('#greetDate'); if(gd) gd.textContent=`${now.getMonth()+1}月${now.getDate()}日 ${'星期'+'日一二三四五六'[now.getDay()]}`;
   // 分类胶囊
   const catbar = $('#catbar');
   CATEGORIES.forEach((cat, i) => {
@@ -1219,13 +1268,14 @@ async function initApp() {
     b.addEventListener('click', () => {
       document.querySelectorAll('.cat').forEach((c) =>
         c.classList.toggle('on', c.textContent === tile.title));
-      $('#homeSectionTitle').innerHTML = '<i aria-hidden="true"></i>歌单专辑';
+      $('#homeSectionTitle').textContent = '精选歌单';
       runSearch(tile.q);
     });
     grid.appendChild(b);
   });
   const hour = new Date().getHours();
   $('#greetTitle').textContent = hour < 6 ? '夜深了' : hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好';
+  const gs=$('#greetSub'); if(gs) gs.textContent = hour<12?'今天，想听点什么？':hour<18?'下午，想听点什么？':'今晚，想听点什么？';
   $('#bellBtn').addEventListener('click', () => toast('暂无新通知'));
   $('#homeSearch').addEventListener('click', () => { haptic(); switchView('search'); });
   const scrollToHot = () => {

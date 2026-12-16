@@ -368,6 +368,40 @@ def _is_lazy(song_info):
 
 
 
+def _duration_sec(song):
+    v=getattr(song,'duration_s',None)
+    if v:
+        try:return float(v)
+        except:pass
+    d=str(getattr(song,'duration','') or '')
+    parts=[x for x in d.split(':') if x.strip().isdigit()]
+    if parts:
+        sec=0
+        for x in parts:sec=sec*60+int(x)
+        return sec
+    return 0
+
+def _audio_total(url):
+    try:
+        r=requests.get(url,headers={'Range':'bytes=0-0','User-Agent':'Mozilla/5.0'},timeout=2.5,verify=False,stream=True)
+        cr=r.headers.get('Content-Range','')
+        r.close()
+        if '/' in cr:return int(cr.rsplit('/',1)[1])
+        return int(r.headers.get('Content-Length') or 0)
+    except Exception:return 0
+
+def _is_preview(song,total=None):
+    dur=_duration_sec(song)
+    if dur<90:return False
+    if total is None:
+        fs=str(getattr(song,'file_size','') or '').upper()
+        try:
+            n=float(''.join(c for c in fs if c.isdigit() or c=='.'))
+            total=int(n*(1024*1024 if 'MB' in fs else 1024 if 'KB' in fs else 1))
+        except:total=0
+    # 完整版即使64kbps也约8KB/s; 465KB/5min明显30秒试听
+    return bool(total and total < dur*7000)
+
 def _direct_resolve(entry, timeout=3):
     """v9 直连竞速: 酷我/波点同 rid, 三个播放接口并行, 先到先得。
     跳过 musicdl 串行试接口+音频测试+歌词(每首慢 5-15s 的主因)。"""
@@ -382,7 +416,7 @@ def _direct_resolve(entry, timeout=3):
         return None
     ua = {'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/148.0.0.0 Safari/537.36'}
     reqs = [
-        (f'https://musicapi.haitangw.net/music/kw.php?id={rid}&level=standard&type=json', ua),
+        (f'https://musicapi.haitangw.net/music/kw.php?id={rid}&level=exhigh&type=json', ua),
         ('https://nmobi.kuwo.cn/mobi.s?f=web&source=kwplayercar_ar_6.0.0.9_B_jiakong_vh.apk'
          f'&type=convert_url_with_sign&rid={rid}&br=2000kflac'
          f'&user={_random.randint(0,4294967295)}&loginUid={_random.randint(0,4294967295)}', ua),
@@ -394,7 +428,11 @@ def _direct_resolve(entry, timeout=3):
             data = r.json()
             url2 = ((data.get('data') or {}).get('url') or data.get('url') or '')
             if isinstance(url2, str) and url2.startswith('http') and 'url' not in found:
-                found['url'] = url2
+                total=_audio_total(url2)
+                if _is_preview(song,total):
+                    found.setdefault('preview',url2)
+                else:
+                    found['url']=url2;found['total']=total
         except Exception:
             pass
     ts = [threading.Thread(target=go, args=r, daemon=True) for r in reqs]
@@ -410,6 +448,7 @@ def _direct_resolve(entry, timeout=3):
     ext = found['url'].split('?')[0].rsplit('.', 1)[-1].lower()
     resolved.ext = ext if ext in RESULT_EXT_TO_MIME else 'mp3'
     resolved.download_url_status = {'ok': True, 'direct': True}
+    if found.get('total'): resolved.file_size=f"{found['total']/1048576:.2f} MB"
     return resolved
 
 def _resolve_track(entry, timeout=8):
@@ -474,6 +513,8 @@ def _resolve_track(entry, timeout=8):
         t.start()
         t.join(timeout + 0.5)
         resolved = result.get('song')
+        if resolved is not None and not _is_lazy(resolved) and _is_preview(resolved,_audio_total(getattr(resolved,'download_url',''))):
+            resolved=None  # 试听片段一律拒绝，宁可换源/不显示
         if resolved is not None and not _is_lazy(resolved) \
                 and getattr(resolved, 'with_valid_download_url', False):
             # 保留元数据阶段的封面/歌名（解析版偶有缺失）
@@ -497,7 +538,7 @@ def _resolve_track(entry, timeout=8):
 # 各源播放解析可靠性（2026-12-16 线上实测：酷我6/6、JOOX6/6、波点5/6、
 # 网易云3/6、QQ0/6、千千0/6）。搜索只显示验证可播的歌，排序优先可靠源。
 SOURCE_RELIABILITY = {
-    'KuwoMusicClient': 30, 'BodianMusicClient': 30, 'JooxMusicClient': 30,
+    'KuwoMusicClient': 34, 'BodianMusicClient': 18, 'JooxMusicClient': 32,
     'JamendoMusicClient': 20, 'StreetVoiceMusicClient': 15,
     'FiveSingMusicClient': 12, 'NeteaseMusicClient': 5,
     'QQMusicClient': -40, 'QianqianMusicClient': -40,
@@ -535,7 +576,10 @@ def _verify_playable(entry):
     if _is_lazy(song):
         return False
     url = getattr(song, 'download_url', None)
-    return url == 'mock://tone' or (isinstance(url, str) and url.startswith('http'))
+    if not (url == 'mock://tone' or (isinstance(url, str) and url.startswith('http'))): return False
+    if url=='mock://tone': return True
+    total=_audio_total(url)
+    return not _is_preview(song,total)
 
 # ---------------------------------------------------------------------------
 # in-memory registry: token -> resolved track (so play/download need no re-search)
@@ -646,6 +690,11 @@ def _cache_restore():
                 url = r.pop('_url', ''); lyric = r.pop('_lyric', '')
                 headers = r.pop('_headers', {}); cookies = r.pop('_cookies', {})
                 if not url or url == LAZY_URL: continue
+                _dur=sum(int(x)*60**i for i,x in enumerate(reversed([y for y in str(r.get('duration') or '').split(':') if y.isdigit()])))
+                _fs=str(r.get('file_size') or '').upper()
+                try:_mb=float(''.join(c for c in _fs if c.isdigit() or c=='.'))*(1 if 'MB' in _fs else .001)
+                except:_mb=99
+                if _dur>=90 and _mb*1048576 < _dur*7000: continue
                 src = next((k for k, v in SUPPORTED_SOURCES.items() if v['short'] == r.get('source')), 'KuwoMusicClient')
                 song = _t.SimpleNamespace(download_url=url, lyric=lyric, source=src,
                     song_name=r.get('song_name'), singers=r.get('singers'), album=r.get('album'),
@@ -737,7 +786,7 @@ def _search_stream_live(keyword, sources):
     def emit(event, data):
         out.put(f'event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n')
 
-    RELIABLE = {'KuwoMusicClient', 'BodianMusicClient', 'JooxMusicClient'}
+    RELIABLE = {'KuwoMusicClient', 'JooxMusicClient'}  # 波点易出30秒试听，验证完整版后才上屏
     def collect(token, payload, score, source=None):
         # v9 首批秒出: 可靠源元数据先上屏, 后台验证, 失败发 remove 移除
         if source in RELIABLE:
@@ -1090,6 +1139,8 @@ def _get_dl(download_id):
 # Flask app + routes
 # ---------------------------------------------------------------------------
 app = Flask(__name__, static_folder=None)
+_COVER_CACHE={}
+_COVER_LOCK=threading.Lock()
 requests.packages.urllib3.disable_warnings()
 
 
@@ -1282,14 +1333,23 @@ def api_cover(token):
     # 酷我封面 700px 过大拖慢首屏，换 300px 足够手机显示
     if 'kuwo.cn' in url:
         url = url.replace('/700/', '/300/')
-    try:
-        up = requests.get(url, headers={'User-Agent': entry['headers'].get('User-Agent', 'Mozilla/5.0')},
-                          timeout=(10, 20), verify=False)
-        return Response(up.content, status=up.status_code,
-                        headers={'Content-Type': up.headers.get('Content-Type', 'image/jpeg'),
-                                 'Cache-Control': 'public, max-age=86400'})
-    except Exception:
-        return '', 502
+    with _COVER_LOCK:
+        hit=_COVER_CACHE.get(url)
+    if hit:
+        return Response(hit[0],headers={'Content-Type':hit[1],'Cache-Control':'public, max-age=604800, immutable'})
+    for attempt in range(2):
+        try:
+            up = requests.get(url, headers={'User-Agent': entry['headers'].get('User-Agent', 'Mozilla/5.0'),'Referer':'https://www.kuwo.cn/'},
+                              timeout=(5, 10), verify=False)
+            if up.ok and up.content and 'image' in up.headers.get('Content-Type','image'):
+                ct=up.headers.get('Content-Type','image/jpeg')
+                with _COVER_LOCK:
+                    if len(_COVER_CACHE)>300:_COVER_CACHE.clear()
+                    _COVER_CACHE[url]=(up.content,ct)
+                return Response(up.content,headers={'Content-Type':ct,'Cache-Control':'public, max-age=604800, immutable'})
+        except Exception:
+            pass
+    return '', 502
 
 
 @app.route('/api/lyric/<token>')
