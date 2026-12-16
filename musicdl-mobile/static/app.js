@@ -24,11 +24,11 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* ---------------- 音乐源 ---------------- */
 const FALLBACK_SOURCES = [
-  { id: 'QQMusicClient', label: 'QQ音乐', default: true },
+  { id: 'QQMusicClient', label: 'QQ音乐', default: false },
   { id: 'KuwoMusicClient', label: '酷我音乐', default: true },
   { id: 'BodianMusicClient', label: '波点音乐', default: true },
   { id: 'NeteaseMusicClient', label: '网易云音乐', default: true },
-  { id: 'QianqianMusicClient', label: '千千音乐', default: true },
+  { id: 'QianqianMusicClient', label: '千千音乐', default: false },
   { id: 'JooxMusicClient', label: 'JOOX', default: true },
   { id: 'FiveSingMusicClient', label: '5sing', default: true },
   { id: 'StreetVoiceMusicClient', label: '街声', default: true },
@@ -127,7 +127,8 @@ function relevanceScore(t, q) {
   if (singers === kw) score += 60;
   else if (singers.includes(kw) && name !== kw) score += 35;
   if (album.includes(kw) && name !== kw) score += 5;
-  if (['QQ', 'Kuwo', 'Bodian', 'Netease', 'Qianqian', 'JOOX'].includes(t.source)) score += 6;
+  if (['Kuwo', 'Bodian', 'JOOX'].includes(t.source)) score += 30; // 解析成功率高的源优先
+  if (t.playable) score += 40;
   if (t.duration) score += 2;
   if (t.cover_url) score += 4;
   if (t.album) score += 3;
@@ -142,7 +143,12 @@ function relevanceScore(t, q) {
 }
 
 function renderResults(resetScroll) {
-  const sorted = [...allResults].sort((a, b) => b._score - a._score);
+  const seenTriple = new Set();
+  const sorted = [...allResults].sort((a, b) => b._score - a._score).filter((t) => {
+    const k = `${t.song_name}|${t.singers}|${t.album}`;
+    if (seenTriple.has(k)) return false;
+    seenTriple.add(k); return true;
+  });
   queue = sorted.map((t) => t.token);
   const wrap = $('#results');
   wrap.innerHTML = '';
@@ -221,8 +227,8 @@ function runSearch(keyword) {
       count++;
       if (count === 1) renderResults(false); // 首批立即上屏
       else scheduleRender();
-      setStatus(true, `已找到 ${count} 首，继续搜索中…`);
-      if (homeStatus) homeStatus.textContent = `已找到 ${count} 首，继续搜索中…`;
+      setStatus(true, `已验证可播 ${count} 首，继续验证中…`);
+      if (homeStatus) homeStatus.textContent = `已验证可播 ${count} 首，继续验证中…`;
     } catch { /* 单条数据损坏不影响其余结果 */ }
   });
   es.addEventListener('source_done', (ev) => {
@@ -258,8 +264,8 @@ function runSearch(keyword) {
       if (homeStatus) homeStatus.textContent = '没有找到结果，换个分类试试';
     } else {
       renderResults(false);
-      setStatus(false, `共 ${count} 首` + (problems.length ? `（${problems.join('；')}）` : ''));
-      if (homeStatus) homeStatus.textContent = `共 ${count} 首 · 点专辑卡或歌曲播放`;
+      setStatus(false, `共 ${count} 首可播` + (problems.length ? `（${problems.join('；')}）` : ''));
+      if (homeStatus) homeStatus.textContent = `共 ${count} 首可播 · 点专辑卡或歌曲播放`;
     }
   };
   es.addEventListener('done', () => finish(false));
@@ -355,7 +361,7 @@ function setCover(el, t, big) {
   img.src = t.cover_url;
 }
 
-async function play(token) {
+async function play(token, skipCount = 0) {
   const t = tracks.get(token);
   if (!t) return;
   haptic();
@@ -375,34 +381,35 @@ async function play(token) {
   document.body.classList.add('resolving');
   syncCards();
   if (t.lazy) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 9000); // 硬超时，绝不无限解析
     try {
-      const res = await fetch(`/api/resolve/${encodeURIComponent(token)}`, { method: 'POST' });
+      const res = await fetch(`/api/resolve/${encodeURIComponent(token)}`,
+        { method: 'POST', signal: ctrl.signal });
       const data = await res.json().catch(() => ({}));
-      if (token !== currentToken) return; // 已切歌
-      if (!res.ok || data.error) {
-        document.body.classList.remove('resolving');
-        // 同名歌曲自动换一个源重试（全量列表里总有能播的版本）
-        const alt = allResults.find((x) => x.token !== token &&
-          x.song_name === t.song_name && !x._resolveFailed);
-        t._resolveFailed = true;
-        if (alt && !t._autoRetried) {
-          alt._autoRetried = true;
-          toast('这个源播不了，自动换同名歌曲…');
-          play(alt.token);
-        } else {
-          $('#miniArtist').textContent = t.singers;
-          toast(data.error || '这首暂时播不了，换一首试试');
-        }
-        return;
-      }
+      if (token !== currentToken) return;
+      if (!res.ok || data.error) throw new Error(data.error || 'resolve failed');
       Object.assign(t, data.track);
+      t.lazy = false; t.playable = true;
       tracks.set(token, t);
     } catch {
       if (token !== currentToken) return;
       document.body.classList.remove('resolving');
-      toast('网络错误，解析失败，请重试');
+      t._resolveFailed = true;
+      // 自动跳到下一首能听的（上限 8 首），不让用户卡在解析中
+      const i = queue.indexOf(token);
+      const nextTok = skipCount < 8
+        ? queue.slice(i + 1).find((x) => { const n = tracks.get(x); return n && !n._resolveFailed; })
+        : null;
+      if (nextTok) {
+        toast('这首播不了，自动播放下一首…');
+        play(nextTok, skipCount + 1);
+      } else {
+        $('#miniArtist').textContent = t.singers;
+        toast('这首暂时播不了，换一首试试');
+      }
       return;
-    }
+    } finally { clearTimeout(timer); }
   }
   if (token !== currentToken) return;
   document.body.classList.remove('resolving');
@@ -415,6 +422,16 @@ async function play(token) {
   $('#durTime').textContent = t.duration || '0:00';
   syncCards();
   recordHistory(t);
+  // 后台预解析下一首，点下一首秒开
+  const ni = queue.indexOf(token);
+  const nextTok = queue[ni + 1];
+  const nextTrack = nextTok && tracks.get(nextTok);
+  if (nextTrack && nextTrack.lazy) {
+    fetch(`/api/resolve/${encodeURIComponent(nextTok)}`, { method: 'POST' })
+      .then((r) => r.json()).then((d) => {
+        if (d && d.track) { Object.assign(nextTrack, d.track); nextTrack.lazy = false; nextTrack.playable = true; }
+      }).catch(() => {});
+  }
   updateMediaSession(t);
   loadLyrics(token);
 }
@@ -443,7 +460,17 @@ $('#miniNextBtn').addEventListener('click', () => step(1));
 $('#nextBtn').addEventListener('click', () => step(1));
 $('#prevBtn').addEventListener('click', () => step(-1));
 audio.addEventListener('ended', () => step(1));
-audio.addEventListener('error', () => { if (currentToken) toast('播放出错，可能已过期，请重新搜索'); });
+let audioErrSkips = 0;
+audio.addEventListener('error', () => {
+  if (!currentToken || !audio.src) return;
+  const t = tracks.get(currentToken); if (t) t._resolveFailed = true;
+  if (audioErrSkips < 8 && queue.length > 1) {
+    audioErrSkips++;
+    toast('这首播放出错，自动播放下一首…');
+    step(1);
+  } else toast('播放出错，请换一首试试');
+});
+audio.addEventListener('playing', () => { audioErrSkips = 0; });
 
 function syncPlayIcons() {
   const playing = !audio.paused && !audio.ended;
@@ -1071,7 +1098,12 @@ function updateCarouselFx() {
     if (wrap.scrollTop + wrap.clientHeight < wrap.scrollHeight - 600) return;
     if (renderCount >= allResults.length) return;
     renderCount += RENDER_BATCH;
-    const sorted = [...allResults].sort((a, b) => b._score - a._score);
+    const seenTriple = new Set();
+  const sorted = [...allResults].sort((a, b) => b._score - a._score).filter((t) => {
+    const k = `${t.song_name}|${t.singers}|${t.album}`;
+    if (seenTriple.has(k)) return false;
+    seenTriple.add(k); return true;
+  });
     const list = $('#results');
     const from = list.querySelectorAll('.card:not(.skeleton)').length;
     for (let i = from; i < Math.min(renderCount, sorted.length); i++) addCard(sorted[i]);

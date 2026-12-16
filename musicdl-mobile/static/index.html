@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#0f1320">
+<meta name="theme-color" content="#f4f6f8">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -12,7 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
-<link rel="stylesheet" href="/static/style.css?v=6">
+<link rel="stylesheet" href="/static/style.css?v=7">
 </head>
 <body>
 <div class="bg" aria-hidden="true"></div>
@@ -21,10 +21,6 @@
   <header class="topbar">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
-      <div class="brand-text">
-        <h1>声轨</h1>
-        <p>musicdl 手机版</p>
-      </div>
     </div>
     <div class="top-actions">
       <button class="icon-btn install-btn" id="installBtn" type="button" hidden>安装到主屏幕</button>
@@ -52,6 +48,8 @@
 
   <main class="results-wrap" id="resultsWrap">
     <section id="homeHero">
+      <h1 class="greeting">今天听什么？</h1>
+      <p class="greeting-sub">搜到的歌都已验证可播，点开就能听。</p>
       <div class="home-head">
         <h2 class="section-title" id="homeSectionTitle">为你推荐</h2>
         <p class="home-status" id="homeStatus" aria-live="polite">正在加载推荐…</p>
@@ -193,6 +191,6 @@
 
 <audio id="audio" preload="metadata"></audio>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="/static/app.js?v=6"></script>
+<script src="/static/app.js?v=7"></script>
 </body>
 </html>

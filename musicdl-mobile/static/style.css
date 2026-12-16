@@ -652,3 +652,131 @@ body.resolving .mini-play{animation:resolving-pulse 1s ease-in-out infinite}
 /* carousel 居中修正：固定卡宽 + 两侧等宽留白，首卡即居中、两侧露出 */
 .carousel{padding:14px calc(50% - 128px) 20px;scroll-padding:0}
 .album-card{flex:0 0 256px;max-width:72vw}
+
+/* ================= v7 Orbix 式改版：浅色干净 + 真毛玻璃 =================
+   拆 Orbix Studio ToC 案例逻辑（不照搬界面）：浅底大标题、克制单强调色、
+   白色标准化卡片、统一圆角/间距/字号、完整流程、每屏一个主操作。
+   与用户要的毛玻璃结合：浅色渐变光晕底 + 白色半透强 blur 玻璃面。
+   与 v6 暖暗色形成肉眼可见的整体变化。 */
+:root{
+  --bg:#f4f6f8; --text:#111827; --text-2:rgba(17,24,39,.62); --text-3:rgba(17,24,39,.42);
+  --accent:#ff5a3c; --accent-grad:linear-gradient(135deg,#ff7a45,#ff4d6d);
+  --glass:rgba(255,255,255,.72); --glass-soft:rgba(255,255,255,.58);
+  --sunken:rgba(17,24,39,.06); --edge-hi:rgba(255,255,255,.95); --edge-lo:rgba(17,24,39,.08);
+  --inset-hi:inset 0 1px 0 rgba(255,255,255,.95);
+  --shadow:0 10px 30px rgba(31,41,55,.10);
+  --coral:#ff4d6d; --amber:#ff7a45; --r-lg:28px; --r-md:20px; --r-sm:14px;
+}
+body{background:var(--bg);color:var(--text)}
+.bg{background:
+  radial-gradient(560px 440px at 92% -6%,rgba(255,150,90,.55),transparent 64%),
+  radial-gradient(520px 440px at -12% 18%,rgba(140,170,255,.50),transparent 66%),
+  radial-gradient(560px 480px at 108% 72%,rgba(255,140,170,.42),transparent 66%),
+  radial-gradient(500px 420px at 4% 108%,rgba(120,220,200,.40),transparent 66%),
+  linear-gradient(180deg,#fbfcfe,#eef1f6 60%,#e9edf3)}
+/* 顶栏：去标题后只剩品牌标记+下载，干净克制 */
+.topbar{background:rgba(255,255,255,.62);border:1px solid rgba(255,255,255,.85);
+  backdrop-filter:blur(28px) saturate(190%) brightness(1.06);
+  -webkit-backdrop-filter:blur(28px) saturate(190%) brightness(1.06);
+  box-shadow:var(--inset-hi),var(--shadow);padding:8px 12px;border-radius:22px}
+.brand-mark span{box-shadow:none}
+.icon-btn{background:rgba(255,255,255,.72);color:var(--text);
+  border:1px solid rgba(255,255,255,.9);box-shadow:var(--inset-hi),0 6px 18px rgba(31,41,55,.08)}
+.icon-btn:active{background:#fff}
+.install-btn{color:var(--accent)}
+.greeting{font-size:34px;font-weight:850;letter-spacing:-.5px;line-height:1.15;margin:10px 2px 4px}
+.greeting-sub{font-size:15px;color:var(--text-2);margin:0 2px 14px}
+/* 分类：白玻璃胶囊，选中深色实心（Orbix 式单强调） */
+.cat{background:rgba(255,255,255,.66);color:var(--text-2);
+  border:1px solid rgba(255,255,255,.9);
+  backdrop-filter:blur(20px) saturate(180%);-webkit-backdrop-filter:blur(20px) saturate(180%);
+  box-shadow:var(--inset-hi),0 6px 18px rgba(31,41,55,.08)}
+.cat.on{background:#111827;color:#fff;box-shadow:0 10px 24px rgba(17,24,39,.28)}
+.chip{background:rgba(255,255,255,.66);color:var(--text-2);border:1px solid rgba(255,255,255,.9)}
+.chip.on{background:#111827;color:#fff;font-weight:700}
+.chip.on .dot{background:#ffb020;box-shadow:0 0 8px rgba(255,176,32,.9)}
+.search{background:rgba(255,255,255,.78);border:1px solid rgba(255,255,255,.95);
+  backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);
+  box-shadow:var(--inset-hi),0 10px 28px rgba(31,41,55,.10)}
+.search input{color:var(--text)} .search input::placeholder{color:var(--text-3)}
+.search-icon{color:var(--text-2)}
+.search button{background:#111827;color:#fff;box-shadow:0 8px 20px rgba(17,24,39,.25)}
+.section-title{color:var(--text);font-size:22px}
+.home-status{color:var(--text-2)}
+/* 歌曲卡：白色毛玻璃，层级分明 */
+.card{background:rgba(255,255,255,.68);border:1px solid rgba(255,255,255,.92);
+  backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%);
+  box-shadow:var(--inset-hi),0 8px 24px rgba(31,41,55,.08)}
+.card:active{background:rgba(255,255,255,.92)}
+.card.playing{background:rgba(255,255,255,.94);border-color:rgba(255,122,69,.55);
+  box-shadow:0 12px 30px rgba(255,90,60,.20),var(--inset-hi)}
+.card-name{color:var(--text)} .card.playing .card-name{color:var(--accent)}
+.card-artist{color:var(--text-2)}
+.tag{background:rgba(17,24,39,.06);border-color:rgba(17,24,39,.08);color:var(--text-2)}
+.tag.lossless{color:#b45309;background:rgba(255,176,32,.18);border-color:rgba(255,176,32,.4)}
+.card-btn{color:var(--text)} .card-btn.play{color:var(--accent)}
+.card-btn.fav{color:rgba(17,24,39,.35)} .card-btn.fav.on{color:#ff4d6d}
+.card-btn:active{background:rgba(17,24,39,.07)}
+.cover-fallback{background:linear-gradient(135deg,#ffb46b,#ff6b9d);color:#fff}
+.eq{background:rgba(17,24,39,.35)} .eq i{background:#fff}
+/* 专辑横滑大卡 */
+.album-cover{border:1px solid rgba(255,255,255,.95);
+  box-shadow:0 24px 48px rgba(31,41,55,.22),var(--inset-hi)}
+.album-name{color:var(--text)} .album-artist{color:var(--text-2)}
+.album-play{background:rgba(255,255,255,.94);color:#111827}
+.album-card.center .album-play{background:var(--accent-grad);color:#fff}
+.tile,.mine-card{background:rgba(255,255,255,.68);border:1px solid rgba(255,255,255,.92);
+  backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%);
+  box-shadow:var(--inset-hi),0 8px 24px rgba(31,41,55,.08);color:var(--text)}
+.tile p,.profile-text p,.mine-row-sub,.setting-sub{color:var(--text-2)}
+.mine-empty{color:var(--text-3)}
+.setting-row{color:var(--text);border-bottom-color:rgba(17,24,39,.08)}
+.avatar{color:#fff}
+/* 底部导航+迷你播放器：白色强毛玻璃 */
+.bottom-nav,.mini-player{background:rgba(255,255,255,.66);
+  border:1px solid rgba(255,255,255,.92);
+  backdrop-filter:blur(32px) saturate(200%) brightness(1.05);
+  -webkit-backdrop-filter:blur(32px) saturate(200%) brightness(1.05);
+  box-shadow:var(--inset-hi),0 18px 44px rgba(31,41,55,.18)}
+.nav-item{color:var(--text-2)}
+.nav-item.on{background:#111827;color:#fff;box-shadow:0 10px 24px rgba(17,24,39,.28)}
+.mini-title{color:var(--text)} .mini-artist{color:var(--text-2)}
+.round-btn{color:var(--text)} .round-btn:active{background:rgba(17,24,39,.07)}
+.mini-play{background:var(--accent-grad);color:#fff;box-shadow:0 10px 24px rgba(255,90,60,.38)}
+.mini-progress{background:rgba(17,24,39,.10)}
+.mini-progress i{background:var(--accent-grad)}
+/* 播放页浅色 */
+.player-inner{background:
+  radial-gradient(560px 440px at 92% -6%,rgba(255,150,90,.50),transparent 64%),
+  radial-gradient(520px 440px at -12% 24%,rgba(140,170,255,.45),transparent 66%),
+  radial-gradient(560px 480px at 108% 95%,rgba(255,140,170,.40),transparent 66%),
+  linear-gradient(180deg,#fbfcfe,#edf0f5)}
+.player-meta h2{color:var(--text)} .player-meta p,.player-source{color:var(--text-2)}
+.big-cover{border:1px solid rgba(255,255,255,.95);box-shadow:0 28px 56px rgba(31,41,55,.25)}
+.lyrics{background:rgba(255,255,255,.62);border:1px solid rgba(255,255,255,.92);
+  backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%)}
+.lr{color:var(--text-3)} .lr.active{color:var(--text)} .lyric-empty{color:var(--text-3)}
+.time{color:var(--text-2)}
+.seek::-webkit-slider-runnable-track{background:linear-gradient(90deg,#ff7a45,#ff4d6d var(--p,0%),rgba(17,24,39,.14) var(--p,0%))}
+.ctrl{background:rgba(255,255,255,.78);color:var(--text);border:1px solid rgba(255,255,255,.95);
+  backdrop-filter:blur(20px) saturate(180%);-webkit-backdrop-filter:blur(20px) saturate(180%);
+  box-shadow:var(--inset-hi),0 10px 26px rgba(31,41,55,.14)}
+.ctrl.play{background:var(--accent-grad);color:#fff;box-shadow:0 16px 36px rgba(255,90,60,.42)}
+/* 抽屉/toast/骨架/占位 */
+.dl-sheet{background:rgba(255,255,255,.78);border-top:1px solid rgba(255,255,255,.95);
+  backdrop-filter:blur(32px) saturate(200%);-webkit-backdrop-filter:blur(32px) saturate(200%)}
+.sheet-head h2{color:var(--text)} .sheet-note,.dl-empty{color:var(--text-2)}
+.dl-item{background:rgba(255,255,255,.8);border:1px solid rgba(255,255,255,.95)}
+.dl-name{color:var(--text)} .dl-stat{color:var(--text-2)}
+.dl-bar{background:rgba(17,24,39,.10)} .dl-bar i{background:var(--accent-grad)}
+.dl-save{background:#111827;color:#fff}
+.toast{background:rgba(17,24,39,.92);color:#fff;border:1px solid rgba(255,255,255,.2)}
+.placeholder{color:var(--text-2)} .placeholder h2{color:var(--text)}
+.load-more,.search-status{color:var(--text-2)}
+.skeleton .card-cover,.skeleton .album-cover,.sk-line{
+  background:linear-gradient(110deg,rgba(17,24,39,.06) 30%,rgba(255,255,255,.95) 50%,rgba(17,24,39,.06) 70%);
+  background-size:200% 100%}
+.seek-bubble{background:rgba(17,24,39,.92);color:#fff}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .topbar,.bottom-nav,.mini-player,.card,.tile,.mine-card{background:rgba(255,255,255,.96)}
+}

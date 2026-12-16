@@ -25,6 +25,7 @@ import time
 import uuid
 import json
 import queue
+import heapq
 import threading
 import wave
 from types import SimpleNamespace
@@ -68,11 +69,11 @@ def _auth_cookie_value():
 # 真实歌曲的酷我 / QQ / 波点；咪咕（返回空）、网易云（超时 0 条）保留
 # 为可手动开启（换到家里宽带等网络可能恢复），5sing 为翻唱源默认关。
 SUPPORTED_SOURCES = {
-    'QQMusicClient':      {'label': 'QQ音乐',   'short': 'QQ',      'default': True},
+    'QQMusicClient':      {'label': 'QQ音乐',   'short': 'QQ',      'default': False},  # 2026-12-16 线上 resolve 0/6、每首约12s，默认关
     'KuwoMusicClient':    {'label': '酷我音乐', 'short': 'Kuwo',    'default': True},
     'BodianMusicClient':  {'label': '波点音乐', 'short': 'Bodian',  'default': True},
     'NeteaseMusicClient': {'label': '网易云音乐', 'short': 'Netease', 'default': True},
-    'QianqianMusicClient': {'label': '千千音乐', 'short': 'Qianqian', 'default': True},
+    'QianqianMusicClient': {'label': '千千音乐', 'short': 'Qianqian', 'default': False},  # 线上 resolve 0/6，默认关
     'JooxMusicClient':    {'label': 'JOOX',     'short': 'JOOX',    'default': True},
     'FiveSingMusicClient': {'label': '5sing',   'short': 'FiveSing', 'default': True},
     'StreetVoiceMusicClient': {'label': '街声', 'short': 'StreetVoice', 'default': True},
@@ -366,7 +367,7 @@ def _is_lazy(song_info):
     return getattr(song_info, 'download_url', None) == LAZY_URL
 
 
-def _resolve_track(entry, timeout=40):
+def _resolve_track(entry, timeout=8):
     """点击播放/下载时才解析直链+歌词：调用类上的原始 parse 方法。"""
     song = entry['song_info']
     if not _is_lazy(song):
@@ -381,51 +382,51 @@ def _resolve_track(entry, timeout=40):
         result = {}
 
         def work():
-            try:
-                cls = type(client)
-                flac = None
-                third = getattr(cls, '_parsewiththirdpartapis', None)
-                if third is not None:
-                    try:
-                        flac = third(client, search_result=sr, request_overrides={})
-                    except Exception:
-                        flac = None
-                resolved = None
+            # 第三方解析与官方解析并行竞速，先拿到有效直链者胜，硬超时由外层 join 控制
+            cls = type(client)
+            cands = {}
+            def run_third():
+                fn = getattr(cls, '_parsewiththirdpartapis', None)
+                if fn is None: return
+                try: cands['third'] = fn(client, search_result=sr, request_overrides={})
+                except Exception: pass
+            def run_official():
                 for name in ('_parsewithofficialapiv1', '_parsewithofficialnonvipapiv1',
                              '_parsewithofficialvipapiv1'):
                     fn = getattr(cls, name, None)
-                    if fn is None:
-                        continue
-                    try:
-                        cand = fn(client, search_result=sr, song_info_flac=flac,
-                                  lossless_quality_is_sufficient=True,
-                                  request_overrides={})
-                    except TypeError:
+                    if fn is None: continue
+                    cand = None
+                    for kw in ({'song_info_flac': None, 'lossless_quality_is_sufficient': True},
+                               {'song_info_flac': None}):
                         try:
-                            cand = fn(client, search_result=sr, song_info_flac=flac,
-                                      request_overrides={})
-                        except Exception:
-                            cand = None
-                    except Exception:
-                        cand = None
-                    if cand is not None and getattr(cand, 'with_valid_download_url', False) \
-                            and not _is_lazy(cand):
-                        resolved = cand
-                        break
-                    if resolved is None and cand is not None:
-                        resolved = cand
-                if (resolved is None or _is_lazy(resolved)
-                        or not getattr(resolved, 'with_valid_download_url', False)) \
-                        and flac is not None and not _is_lazy(flac) \
-                        and getattr(flac, 'with_valid_download_url', False):
-                    resolved = flac
-                result['song'] = resolved
-            except Exception as err:
-                result['error'] = err
+                            cand = fn(client, search_result=sr, request_overrides={}, **kw); break
+                        except TypeError: continue
+                        except Exception: break
+                    if cand is not None and getattr(cand, 'with_valid_download_url', False) and not _is_lazy(cand):
+                        cands['official'] = cand; return
+                    if cand is not None and 'official' not in cands:
+                        cands['official'] = cand
+            # 先第三方（可靠源成功率高），2.5s 内没结果再并行官方竞速
+            ts = [threading.Thread(target=run_third, daemon=True)]
+            ts[0].start()
+            ts[0].join(2.5)
+            if not any(c is not None and not _is_lazy(c) and getattr(c, 'with_valid_download_url', False) for c in cands.values()):
+                ot = threading.Thread(target=run_official, daemon=True)
+                ot.start(); ts.append(ot)
+            deadline = time.time() + timeout
+            while time.time() < deadline:
+                for cand in cands.values():
+                    if cand is not None and not _is_lazy(cand) and getattr(cand, 'with_valid_download_url', False):
+                        result['song'] = cand; return
+                if not any(t.is_alive() for t in ts): break
+                time.sleep(0.05)
+            for cand in cands.values():
+                if cand is not None and not _is_lazy(cand) and getattr(cand, 'with_valid_download_url', False):
+                    result['song'] = cand; return
 
         t = threading.Thread(target=work, daemon=True)
         t.start()
-        t.join(timeout)
+        t.join(timeout + 0.5)
         resolved = result.get('song')
         if resolved is not None and not _is_lazy(resolved) \
                 and getattr(resolved, 'with_valid_download_url', False):
@@ -445,6 +446,66 @@ def _resolve_track(entry, timeout=40):
         return song
 
 
+
+
+# 各源播放解析可靠性（2026-12-16 线上实测：酷我6/6、JOOX6/6、波点5/6、
+# 网易云3/6、QQ0/6、千千0/6）。搜索只显示验证可播的歌，排序优先可靠源。
+SOURCE_RELIABILITY = {
+    'KuwoMusicClient': 30, 'BodianMusicClient': 30, 'JooxMusicClient': 30,
+    'JamendoMusicClient': 20, 'StreetVoiceMusicClient': 15,
+    'FiveSingMusicClient': 12, 'NeteaseMusicClient': 5,
+    'QQMusicClient': -40, 'QianqianMusicClient': -40,
+    'MiguMusicClient': -20, 'KugouMusicClient': -20, 'SodaMusicClient': -20,
+}
+VERIFY_WORKERS = int(os.environ.get('MUSICDL_VERIFY_WORKERS', '8'))
+VERIFY_MAX_PLAYABLE = int(os.environ.get('MUSICDL_VERIFY_MAX', '100'))
+VERIFY_MAX_ATTEMPTS = int(os.environ.get('MUSICDL_VERIFY_ATTEMPTS', '180'))
+RESOLVE_TIMEOUT = int(os.environ.get('MUSICDL_RESOLVE_TIMEOUT', '8'))
+
+
+def _relevance_score(song_info, keyword, source):
+    name = _clean_text(getattr(song_info, 'song_name', '')).lower()
+    singers = _clean_text(getattr(song_info, 'singers', '')).lower()
+    album = _clean_text(getattr(song_info, 'album', '')).lower()
+    kw = keyword.strip().lower()
+    score = SOURCE_RELIABILITY.get(source, 0)
+    if name == kw: score += 120
+    elif name.startswith(kw): score += 70
+    elif kw in name: score += 45
+    if singers == kw: score += 60
+    elif kw in singers and name != kw: score += 35
+    if getattr(song_info, 'cover_url', None): score += 4
+    if getattr(song_info, 'duration', None): score += 2
+    for w in ('翻唱', '伴奏', 'cover', 'live', '现场', 'remix', 'dj', '铃声'):
+        if w not in kw and (w in name or w in album): score -= 18
+    if source == 'FiveSingMusicClient': score -= 25
+    return score
+
+
+def _verify_playable(entry):
+    """解析直链并真实拉取首字节验证，验证通过才允许出现在列表里。"""
+    song = _resolve_track(entry, timeout=RESOLVE_TIMEOUT)
+    if _is_lazy(song):
+        return False
+    url = getattr(song, 'download_url', None)
+    if url == 'mock://tone':
+        return True
+    if not isinstance(url, str) or not url.startswith('http'):
+        return False
+    try:
+        headers = dict(entry.get('headers') or {})
+        headers['Range'] = 'bytes=0-1023'
+        with requests.get(url, headers=headers, cookies=entry.get('cookies') or {},
+                          stream=True, timeout=(3, 5), verify=False) as resp:
+            if resp.status_code not in (200, 206):
+                return False
+            ctype = (resp.headers.get('Content-Type') or '').lower()
+            if 'text/html' in ctype or 'application/json' in ctype:
+                return False
+            chunk = next(resp.iter_content(1024), b'')
+            return len(chunk) > 0
+    except Exception:
+        return False
 
 # ---------------------------------------------------------------------------
 # in-memory registry: token -> resolved track (so play/download need no re-search)
@@ -578,20 +639,91 @@ def search_stream(keyword, sources):
 
 
 def _search_stream_live(keyword, sources):
+    """元数据并行搜索 + 按相关性优先并行验证播放地址。
+    只把验证可播的歌推给前端；解析不出的直接过滤，绝不出现在列表里。"""
     out = queue.Queue()
     seen_identifiers = set()
+    triple_counts = {}
     seen_lock = threading.Lock()
-    active = {'n': 0}
+    heap = []            # (-score, seq, token, payload)
+    heap_cond = threading.Condition()
+    state = {'sources_done': 0, 'active_verify': 0, 'seq': 0,
+             'first_meta_at': None, 'verified': 0, 'filtered': 0, 'finished': False}
+    valid = [s for s in SOURCE_ORDER if s in sources]
+    if not valid:
+        yield 'event: done\ndata: {"count": 0}\n\n'
+        return
 
     def emit(event, data):
         out.put(f'event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n')
 
-    def run_source(source):
-        # 看门狗覆盖整个源任务（含构造搜索 URL 的网络请求），
-        # 任一环节卡住都在 PER_SOURCE_TIMEOUT 后放弃该源，不拖死界面。
-        buckets = []
-        state = {'error': None, 'finished': False}
+    def collect(token, payload, score):
+        with heap_cond:
+            state['seq'] += 1
+            if state['first_meta_at'] is None:
+                state['first_meta_at'] = time.time()
+            heapq.heappush(heap, (-score, state['seq'], token, payload))
+            heap_cond.notify_all()
 
+    def verify_worker():
+        while True:
+            with heap_cond:
+                while True:
+                    if state['finished']:
+                        return
+                    # 给元数据 0.8s 聚合窗口，让高相关结果先验证（首批更准）
+                    grace = (state['first_meta_at'] is not None
+                             and time.time() - state['first_meta_at'] < 0.8
+                             and state['sources_done'] < len(valid))
+                    if heap and not grace:
+                        _neg, _seq, token, payload = heapq.heappop(heap)
+                        state['active_verify'] += 1
+                        break
+                    if state['verified'] >= VERIFY_MAX_PLAYABLE or \
+                            state['verified'] + state['filtered'] >= VERIFY_MAX_ATTEMPTS:
+                        if state['active_verify'] == 0:
+                            state['finished'] = True
+                            out.put(None)
+                            heap_cond.notify_all()
+                            return
+                        heap_cond.wait(timeout=0.2)
+                        continue
+                    if state['sources_done'] >= len(valid) and not heap \
+                            and state['active_verify'] == 0:
+                        state['finished'] = True
+                        out.put(None)
+                        heap_cond.notify_all()
+                        return
+                    heap_cond.wait(timeout=0.2)
+            entry = REGISTRY.get(token)
+            ok = False
+            try:
+                ok = bool(entry) and _verify_playable(entry)
+            except Exception:
+                ok = False
+            with heap_cond:
+                state['active_verify'] -= 1
+                if ok:
+                    state['verified'] += 1
+                else:
+                    state['filtered'] += 1
+                heap_cond.notify_all()
+            if ok:
+                payload = dict(payload)
+                payload['playable'] = True
+                payload['lazy'] = False
+                # 解析后 ext/时长/封面更准，刷新 payload
+                try:
+                    payload.update(_track_payload(entry['song_info'], token))
+                    payload['playable'] = True
+                    payload['lazy'] = False
+                except Exception:
+                    pass
+                emit('result', payload)
+
+    def run_source(source):
+        buckets = []
+        src_state = {'error': None}
         def worker():
             try:
                 client = MANAGER.client(source)
@@ -601,17 +733,12 @@ def _search_stream_live(keyword, sources):
                 buckets.extend([] for _ in search_urls)
                 threads = []
                 for i, url in enumerate(search_urls):
-                    t = threading.Thread(
-                        target=_safe_search,
-                        args=(client, keyword, url, buckets[i], progress),
-                        daemon=True)
-                    t.start()
-                    threads.append(t)
-                for t in threads:
-                    t.join()
+                    t = threading.Thread(target=_safe_search,
+                        args=(client, keyword, url, buckets[i], progress), daemon=True)
+                    t.start(); threads.append(t)
+                for t in threads: t.join()
             except Exception as err:
-                state['error'] = err
-
+                src_state['error'] = err
         try:
             w = threading.Thread(target=worker, daemon=True)
             w.start()
@@ -619,35 +746,30 @@ def _search_stream_live(keyword, sources):
             cursors = []
             count = 0
             while True:
-                while len(cursors) < len(buckets):
-                    cursors.append(0)
-                count += _drain(buckets, cursors, source, seen_identifiers, seen_lock, emit)
-                if not w.is_alive() or time.time() > deadline:
-                    break
+                while len(cursors) < len(buckets): cursors.append(0)
+                count += _drain(buckets, cursors, source, seen_identifiers,
+                                seen_lock, emit, collect=collect, keyword=keyword,
+                                triple_counts=triple_counts)
+                if not w.is_alive() or time.time() > deadline: break
                 time.sleep(0.12)
-            while len(cursors) < len(buckets):
-                cursors.append(0)
-            count += _drain(buckets, cursors, source, seen_identifiers, seen_lock, emit)
-            state['finished'] = True
-            if state['error'] is not None and count == 0:
-                emit('source_error', {'source': source, 'message': str(state['error'])})
+            while len(cursors) < len(buckets): cursors.append(0)
+            count += _drain(buckets, cursors, source, seen_identifiers,
+                            seen_lock, emit, collect=collect, keyword=keyword,
+                            triple_counts=triple_counts)
+            if src_state['error'] is not None and count == 0:
+                emit('source_error', {'source': source, 'message': str(src_state['error'])})
             else:
                 emit('source_done', {'source': source, 'count': count,
                                      'timed_out': w.is_alive()})
         except Exception as err:
             emit('source_error', {'source': source, 'message': str(err)})
         finally:
-            with seen_lock:
-                active['n'] -= 1
-                if active['n'] == 0:
-                    out.put(None)  # sentinel: all sources finished
+            with heap_cond:
+                state['sources_done'] += 1
+                heap_cond.notify_all()
 
-    valid = [s for s in SOURCE_ORDER if s in sources]
-    if not valid:
-        yield 'event: done\ndata: {"count": 0}\n\n'
-        return
-
-    active['n'] = len(valid)
+    for _ in range(VERIFY_WORKERS):
+        threading.Thread(target=verify_worker, daemon=True).start()
     for source in valid:
         emit('source_start', {'source': source,
                               'label': SUPPORTED_SOURCES[source]['label']})
@@ -657,19 +779,20 @@ def _search_stream_live(keyword, sources):
     started = time.time()
     while True:
         try:
-            msg = out.get(timeout=0.5)
+            msg = out.get(timeout=1)
         except queue.Empty:
-            msg = ''
-        # 早停：结果已够多且等了够久，不再被最慢的源拖满超时；
-            # 后台线程是 daemon，迟到结果直接丢弃。
+            if time.time() - started > 240:  # 兜底上限，避免连接无限挂
+                break
+            continue
         if msg is None:
             break
-        if not msg:
-            continue
         if msg.startswith('event: result'):
             total += 1
         yield msg
-    yield f'event: done\ndata: {{"count": {total}}}\n\n'
+    with heap_cond:
+        state['finished'] = True
+        heap_cond.notify_all()
+    yield f'event: done\ndata: {{"count": {total}, "playable": {total}, "filtered": {state["filtered"]}}}\n\n'
 
 
 def _safe_search(client, keyword, url, bucket, progress):
@@ -683,7 +806,7 @@ def _safe_search(client, keyword, url, bucket, progress):
               f'{type(err).__name__}: {err}', file=sys.stderr, flush=True)
 
 
-def _drain(buckets, cursors, source, seen, lock, emit):
+def _drain(buckets, cursors, source, seen, lock, emit, collect=None, keyword='', triple_counts=None):
     '''Emit every newly-appeared track across all page buckets; dedup by id.'''
     emitted = 0
     for i, bucket in enumerate(buckets):
@@ -703,14 +826,19 @@ def _drain(buckets, cursors, source, seen, lock, emit):
                 with lock:
                     if ident is not None and ident in seen:
                         continue
-                    if triple[1] and triple in seen:
+                    # 同名同歌手同专辑最多保留 3 个源版本，验证失败还有替补
+                    if triple[1] and triple_counts is not None and triple_counts.get(triple, 0) >= 3:
                         continue
                     if ident is not None:
                         seen.add(ident)
-                    if triple[1]:
-                        seen.add(triple)
+                    if triple[1] and triple_counts is not None:
+                        triple_counts[triple] = triple_counts.get(triple, 0) + 1
                 token = REGISTRY.add(song_info, source)
-                emit('result', _track_payload(song_info, token))
+                payload = _track_payload(song_info, token)
+                if collect is not None:
+                    collect(token, payload, _relevance_score(song_info, keyword, source))
+                else:
+                    emit('result', payload)
                 emitted += 1
             except Exception:
                 continue
@@ -1128,7 +1256,7 @@ if __name__ == '__main__':
     print(f'\n  声轨 · musicdl 手机版{mode}')
     print(f'  本机访问:   http://127.0.0.1:{port}')
     print(f'  手机访问:   http://<电脑局域网IP>:{port}（与电脑同一 Wi-Fi）\n')
-    if not MOCK_MODE:
+    if not MOCK_MODE and os.environ.get('MUSICDL_PREWARM','1')=='1':
         # 预热默认源 client + 首页分类缓存，打开首页/切分类秒出
         def _prewarm():
             defaults = [sid for sid in SOURCE_ORDER if SUPPORTED_SOURCES[sid]['default']]
@@ -1137,7 +1265,7 @@ if __name__ == '__main__':
                     MANAGER.client(sid)
                 except Exception:
                     pass
-            for kw in ('热门歌曲', '排行榜热歌', '经典老歌', '抖音热歌', '周杰伦'):
+            for kw in ('热门歌曲',):  # 只预热首页，避免验证请求 thundering herd
                 try:
                     collected = []
                     for msg in _search_stream_live(kw, defaults):
