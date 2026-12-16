@@ -12,7 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
-<link rel="stylesheet" href="/static/style.css?v=7">
+<link rel="stylesheet" href="/static/style.css?v=8">
 </head>
 <body>
 <div class="bg" aria-hidden="true"></div>
@@ -24,10 +24,6 @@
     </div>
     <div class="top-actions">
       <button class="icon-btn install-btn" id="installBtn" type="button" hidden>安装到主屏幕</button>
-      <button class="icon-btn" id="dlOpenBtn" type="button" aria-label="下载列表">
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3v11m0 0l-4.5-4.5M12 14l4.5-4.5M4.5 19.5h15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span class="badge" id="dlBadge" hidden>0</span>
-      </button>
     </div>
   </header>
 
@@ -49,7 +45,7 @@
   <main class="results-wrap" id="resultsWrap">
     <section id="homeHero">
       <h1 class="greeting">今天听什么？</h1>
-      <p class="greeting-sub">搜到的歌都已验证可播，点开就能听。</p>
+      <p class="greeting-sub">点开就能听。</p>
       <div class="home-head">
         <h2 class="section-title" id="homeSectionTitle">为你推荐</h2>
         <p class="home-status" id="homeStatus" aria-live="polite">正在加载推荐…</p>
@@ -191,6 +187,6 @@
 
 <audio id="audio" preload="metadata"></audio>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="/static/app.js?v=7"></script>
+<script src="/static/app.js?v=8"></script>
 </body>
 </html>

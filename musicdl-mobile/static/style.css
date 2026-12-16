@@ -780,3 +780,93 @@ body{background:var(--bg);color:var(--text)}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
   .topbar,.bottom-nav,.mini-player,.card,.tile,.mine-card{background:rgba(255,255,255,.96)}
 }
+
+/* ================= v8 Orbix 精髓落地 =================
+   拆解 Orbix ToC 案例（Instant/Zevoa/Payno）设计语言→令牌对照：
+   网格: 页面边距20 / 区块间距28 / 卡内16 / 元素8-12（8倍数）
+   字体: 大标题28/800 -0.5字距 / 区块20/750 / 正文15 / 次级13 / 标签11
+   配色: 浅灰底#f5f6f8 + 白卡 + 深墨字#101828 + 单强调橙红(仅播放/选中)
+   卡片: 白色实面为主(非全玻璃), 圆角16-20, 1px #eaecf0边, 极轻影
+   玻璃: 只给悬浮层(导航/迷你播放器/顶栏)强blur, 内容区克制不花哨
+   流程: 首页(分类+推荐横滑+列表) 搜索 我的(列表) 播放, 每屏一个主操作
+   上一版差在: 全屏彩色光晕+全玻璃+大卡, 像海报不像商用App; 这版收。 */
+:root{--bg:#f5f6f8;--text:#101828;--text-2:#475467;--text-3:#98a2b3;
+  --accent:#f04438;--accent-grad:linear-gradient(135deg,#ff6a3d,#f04438);
+  --r-lg:20px;--r-md:16px;--r-sm:12px;--shadow:0 1px 2px rgba(16,24,40,.05)}
+.bg{background:radial-gradient(520px 380px at 95% -8%,rgba(255,150,90,.28),transparent 64%),
+  radial-gradient(480px 380px at -12% 16%,rgba(140,170,255,.26),transparent 66%),
+  linear-gradient(180deg,#fafbfc,#f2f4f7)}
+.app{padding-left:calc(var(--safe-l) + 20px);padding-right:calc(var(--safe-r) + 20px)}
+.topbar{background:transparent;border:none;box-shadow:none;backdrop-filter:none;
+  -webkit-backdrop-filter:none;padding:4px 0 0;margin-bottom:4px}
+.topbar::before{display:none}
+.brand-mark{width:28px;height:24px}
+.greeting{font-size:28px;font-weight:800;letter-spacing:-.5px;margin:14px 0 2px}
+.greeting-sub{font-size:14px;color:var(--text-2);margin:0 0 16px}
+.catbar{gap:8px;padding:2px 0 14px;margin:0 -20px;padding-left:20px;padding-right:20px}
+.cat{min-height:38px;padding:0 16px;font-size:14px;background:#fff;color:var(--text-2);
+  border:1px solid #eaecf0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.cat.on{background:#101828;color:#fff;border-color:#101828;box-shadow:none}
+.section-title{font-size:20px;font-weight:750;letter-spacing:-.3px;margin:24px 0 12px}
+.home-head .section-title{margin-top:4px}
+.home-status{font-size:12px;color:var(--text-3)}
+/* 首页专辑卡缩小: 168px, 一屏看到1张+下一张大半, 信息密度提高 */
+.carousel{gap:14px;padding:6px 20px 14px;margin:0 -20px;scroll-padding:0 20px}
+.album-card{flex:0 0 168px;max-width:168px;gap:6px}
+.album-cover{border-radius:16px;border:1px solid #eaecf0;
+  box-shadow:0 8px 20px rgba(16,24,40,.12)}
+.album-play{width:40px;height:40px;right:10px;bottom:10px}
+.album-play svg{width:18px;height:18px}
+.album-name{font-size:15px;font-weight:700;padding:0 2px}
+.album-artist{font-size:13px;padding:0 2px;color:var(--text-2)}
+.tile-grid{gap:12px}
+.tile{min-height:88px;padding:16px;border-radius:16px;background:#fff;
+  border:1px solid #eaecf0;box-shadow:var(--shadow);backdrop-filter:none;-webkit-backdrop-filter:none}
+.tile h3{font-size:16px}.tile p{font-size:12px}
+/* 歌曲列表: 白色标准化行卡, 无重玻璃(滚动快) */
+.results{gap:8px}
+.card{background:#fff;border:1px solid #eaecf0;border-radius:16px;padding:10px 12px;
+  min-height:72px;box-shadow:var(--shadow);backdrop-filter:none;-webkit-backdrop-filter:none}
+.card::after{display:none}
+.card:active{background:#f9fafb}
+.card.playing{background:#fff4f2;border-color:#fecdca;box-shadow:none}
+.card-cover{width:52px;height:52px;border-radius:12px}
+.card-name{font-size:15px;font-weight:650}
+.card-artist{font-size:13px}
+.card-meta{margin-top:4px}
+.tag{background:#f2f4f7;border-color:#eaecf0;font-size:11px}
+.card-btn{width:40px;height:48px}
+.search{background:#fff;border:1px solid #eaecf0;box-shadow:var(--shadow);border-radius:16px;
+  backdrop-filter:none;-webkit-backdrop-filter:none}
+.search button{background:#101828;border-radius:12px;height:42px}
+.chip{background:#fff;border:1px solid #eaecf0;min-height:38px;font-size:13px}
+.chip.on{background:#101828;color:#fff}
+/* 我的: 最近播放/收藏 = 列表行, 不是卡片 */
+.mine-card{background:#fff;border:1px solid #eaecf0;border-radius:16px;box-shadow:var(--shadow);
+  backdrop-filter:none;-webkit-backdrop-filter:none;padding:16px}
+.profile-card{background:#fff}
+.avatar{width:52px;height:52px;font-size:22px}
+.profile-text h2{font-size:18px}
+#historyList,#favList{gap:0;background:#fff;border:1px solid #eaecf0;border-radius:16px;
+  overflow:hidden;box-shadow:var(--shadow)}
+#historyList .card,#favList .card{background:transparent;border:none;border-radius:0;
+  box-shadow:none;min-height:64px;padding:8px 12px;border-bottom:1px solid #f2f4f7;animation:none}
+#historyList .card:last-child,#favList .card:last-child{border-bottom:none}
+#historyList .card-cover,#favList .card-cover{width:44px;height:44px;border-radius:10px}
+#historyList .card-meta,#favList .card-meta{display:none}
+.mine-empty{padding:10px 4px}
+/* 悬浮层保留明显毛玻璃 */
+.bottom-nav,.mini-player{background:rgba(255,255,255,.72);
+  border:1px solid rgba(255,255,255,.9);
+  backdrop-filter:blur(28px) saturate(190%);-webkit-backdrop-filter:blur(28px) saturate(190%);
+  box-shadow:0 12px 32px rgba(16,24,40,.14)}
+.bottom-nav{height:64px;border-radius:999px}
+.nav-item{height:48px;font-size:12px}
+.nav-item.on{background:#101828;box-shadow:none}
+.mini-player{border-radius:20px}
+.player-inner{background:linear-gradient(180deg,#fafbfc,#eef1f5)}
+.big-cover{width:min(62vw,260px);border-radius:20px}
+.ctrl{width:60px;height:60px}.ctrl.play{width:76px;height:76px}
+.lyrics{background:rgba(255,255,255,.72);border:1px solid #eaecf0;border-radius:16px}
+
+.tile .tile-glow{opacity:.18}

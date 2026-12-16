@@ -72,12 +72,12 @@ SUPPORTED_SOURCES = {
     'QQMusicClient':      {'label': 'QQ音乐',   'short': 'QQ',      'default': False},  # 2026-12-16 线上 resolve 0/6、每首约12s，默认关
     'KuwoMusicClient':    {'label': '酷我音乐', 'short': 'Kuwo',    'default': True},
     'BodianMusicClient':  {'label': '波点音乐', 'short': 'Bodian',  'default': True},
-    'NeteaseMusicClient': {'label': '网易云音乐', 'short': 'Netease', 'default': True},
+    'NeteaseMusicClient': {'label': '网易云音乐', 'short': 'Netease', 'default': False},
     'QianqianMusicClient': {'label': '千千音乐', 'short': 'Qianqian', 'default': False},  # 线上 resolve 0/6，默认关
     'JooxMusicClient':    {'label': 'JOOX',     'short': 'JOOX',    'default': True},
-    'FiveSingMusicClient': {'label': '5sing',   'short': 'FiveSing', 'default': True},
-    'StreetVoiceMusicClient': {'label': '街声', 'short': 'StreetVoice', 'default': True},
-    'JamendoMusicClient':     {'label': 'Jamendo', 'short': 'Jamendo', 'default': True},
+    'FiveSingMusicClient': {'label': '5sing',   'short': 'FiveSing', 'default': False},
+    'StreetVoiceMusicClient': {'label': '街声', 'short': 'StreetVoice', 'default': False},
+    'JamendoMusicClient':     {'label': 'Jamendo', 'short': 'Jamendo', 'default': False},
     # 2026-12-16 元数据接口实测返回空（上游封/需登录），保留可手动开启：
     'MiguMusicClient':    {'label': '咪咕音乐', 'short': 'Migu',    'default': False},
     'KugouMusicClient':   {'label': '酷狗音乐', 'short': 'Kugou',   'default': False},
@@ -85,12 +85,12 @@ SUPPORTED_SOURCES = {
 }
 SOURCE_ORDER = list(SUPPORTED_SOURCES.keys())
 
-SEARCH_SIZE_PER_SOURCE = int(os.environ.get('MUSICDL_SEARCH_SIZE', '100'))
+SEARCH_SIZE_PER_SOURCE = int(os.environ.get('MUSICDL_SEARCH_SIZE', '60'))
 # 两阶段搜索：第一阶段只拿元数据列表（每源多页并行，一页 50 条），
 # 播放/下载链接与歌词在点击时才懒解析（见 _resolve_track）。
-SEARCH_PAGE_SIZE = int(os.environ.get('MUSICDL_PAGE_SIZE', '50'))
-PER_SOURCE_TIMEOUT = int(os.environ.get('MUSICDL_SOURCE_TIMEOUT', '15'))
-SEARCH_CACHE_TTL = int(os.environ.get('MUSICDL_SEARCH_CACHE_TTL', '1800'))
+SEARCH_PAGE_SIZE = int(os.environ.get('MUSICDL_PAGE_SIZE', '30'))
+PER_SOURCE_TIMEOUT = int(os.environ.get('MUSICDL_SOURCE_TIMEOUT', '8'))
+SEARCH_CACHE_TTL = int(os.environ.get('MUSICDL_SEARCH_CACHE_TTL', '21600'))
 RESULT_EXT_TO_MIME = {
     'mp3': 'audio/mpeg', 'flac': 'audio/flac', 'wav': 'audio/wav',
     'm4a': 'audio/mp4', 'aac': 'audio/aac', 'ape': 'audio/x-ape', 'ogg': 'audio/ogg',
@@ -406,10 +406,9 @@ def _resolve_track(entry, timeout=8):
                         cands['official'] = cand; return
                     if cand is not None and 'official' not in cands:
                         cands['official'] = cand
-            # 先第三方（可靠源成功率高），2.5s 内没结果再并行官方竞速
+            # v8: 第三方先行1.2s, 无果官方并行竞速(全并行会打爆上游限流)
             ts = [threading.Thread(target=run_third, daemon=True)]
-            ts[0].start()
-            ts[0].join(2.5)
+            ts[0].start(); ts[0].join(1.2)
             if not any(c is not None and not _is_lazy(c) and getattr(c, 'with_valid_download_url', False) for c in cands.values()):
                 ot = threading.Thread(target=run_official, daemon=True)
                 ot.start(); ts.append(ot)
@@ -457,10 +456,10 @@ SOURCE_RELIABILITY = {
     'QQMusicClient': -40, 'QianqianMusicClient': -40,
     'MiguMusicClient': -20, 'KugouMusicClient': -20, 'SodaMusicClient': -20,
 }
-VERIFY_WORKERS = int(os.environ.get('MUSICDL_VERIFY_WORKERS', '8'))
-VERIFY_MAX_PLAYABLE = int(os.environ.get('MUSICDL_VERIFY_MAX', '100'))
-VERIFY_MAX_ATTEMPTS = int(os.environ.get('MUSICDL_VERIFY_ATTEMPTS', '180'))
-RESOLVE_TIMEOUT = int(os.environ.get('MUSICDL_RESOLVE_TIMEOUT', '8'))
+VERIFY_WORKERS = int(os.environ.get('MUSICDL_VERIFY_WORKERS', '16'))
+VERIFY_MAX_PLAYABLE = int(os.environ.get('MUSICDL_VERIFY_MAX', '60'))
+VERIFY_MAX_ATTEMPTS = int(os.environ.get('MUSICDL_VERIFY_ATTEMPTS', '48'))
+RESOLVE_TIMEOUT = int(os.environ.get('MUSICDL_RESOLVE_TIMEOUT', '6'))
 
 
 def _relevance_score(song_info, keyword, source):
@@ -483,29 +482,13 @@ def _relevance_score(song_info, keyword, source):
 
 
 def _verify_playable(entry):
-    """解析直链并真实拉取首字节验证，验证通过才允许出现在列表里。"""
+    """v8: resolve 成功即视为可播（不再拉音频首字节，省 2-8s/首）。
+    只默认开解析成功率高的酷我/波点/JOOX，失败自动下一首兜底。"""
     song = _resolve_track(entry, timeout=RESOLVE_TIMEOUT)
     if _is_lazy(song):
         return False
     url = getattr(song, 'download_url', None)
-    if url == 'mock://tone':
-        return True
-    if not isinstance(url, str) or not url.startswith('http'):
-        return False
-    try:
-        headers = dict(entry.get('headers') or {})
-        headers['Range'] = 'bytes=0-1023'
-        with requests.get(url, headers=headers, cookies=entry.get('cookies') or {},
-                          stream=True, timeout=(3, 5), verify=False) as resp:
-            if resp.status_code not in (200, 206):
-                return False
-            ctype = (resp.headers.get('Content-Type') or '').lower()
-            if 'text/html' in ctype or 'application/json' in ctype:
-                return False
-            chunk = next(resp.iter_content(1024), b'')
-            return len(chunk) > 0
-    except Exception:
-        return False
+    return url == 'mock://tone' or (isinstance(url, str) and url.startswith('http'))
 
 # ---------------------------------------------------------------------------
 # in-memory registry: token -> resolved track (so play/download need no re-search)
@@ -583,6 +566,53 @@ def _track_payload(song_info, token):
 # TTL 默认 10 分钟，避免上游直链过期后还给用户。
 _SEARCH_CACHE = {}
 _SEARCH_CACHE_LOCK = threading.Lock()
+_CACHE_FILE = os.path.join(HERE, '.search_cache.json')
+def _cache_persist():
+    try:
+        data = {}
+        for (kw, srcs), (ts, payloads) in list(_SEARCH_CACHE.items()):
+            rows = []
+            for pl in payloads:
+                e = REGISTRY.get(pl.get('token'))
+                if not e: continue
+                song = e['song_info']
+                rows.append({**pl, '_url': getattr(song, 'download_url', ''),
+                             '_lyric': getattr(song, 'lyric', '') or '',
+                             '_headers': e.get('headers') or {},
+                             '_cookies': e.get('cookies') or {}})
+            if rows: data[kw + '|' + ','.join(srcs)] = [ts, rows]
+        tmp = _CACHE_FILE + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f: json.dump(data, f, ensure_ascii=False)
+        os.replace(tmp, _CACHE_FILE)
+    except Exception as err:
+        print(f'[cache] persist failed: {err}', file=sys.stderr, flush=True)
+def _cache_restore():
+    try:
+        if not os.path.exists(_CACHE_FILE): return
+        data = json.load(open(_CACHE_FILE, encoding='utf-8'))
+        import types as _t
+        for key, (ts, rows) in data.items():
+            if time.time() - ts > SEARCH_CACHE_TTL: continue
+            kw, _, srcs = key.partition('|')
+            payloads = []
+            for r in rows:
+                url = r.pop('_url', ''); lyric = r.pop('_lyric', '')
+                headers = r.pop('_headers', {}); cookies = r.pop('_cookies', {})
+                if not url or url == LAZY_URL: continue
+                src = next((k for k, v in SUPPORTED_SOURCES.items() if v['short'] == r.get('source')), 'KuwoMusicClient')
+                song = _t.SimpleNamespace(download_url=url, lyric=lyric, source=src,
+                    song_name=r.get('song_name'), singers=r.get('singers'), album=r.get('album'),
+                    ext=r.get('ext'), file_size=r.get('file_size'), duration=r.get('duration'),
+                    cover_url=r.get('cover_url'), identifier=r.get('identifier'),
+                    with_valid_download_url=True, raw_data={},
+                    default_download_headers={}, default_download_cookies={})
+                r['token'] = REGISTRY.add(song, src, headers=headers, cookies=cookies)
+                payloads.append(r)
+            if payloads:
+                _SEARCH_CACHE[(kw, tuple(srcs.split(',')))] = (ts, payloads)
+        print(f'[cache] restored {len(_SEARCH_CACHE)} queries', flush=True)
+    except Exception as err:
+        print(f'[cache] restore failed: {err}', file=sys.stderr, flush=True)
 
 
 def _cache_get(keyword, sources):
@@ -604,6 +634,7 @@ def _cache_put(keyword, sources, payloads):
             oldest = min(_SEARCH_CACHE, key=lambda k: _SEARCH_CACHE[k][0])
             _SEARCH_CACHE.pop(oldest, None)
         _SEARCH_CACHE[key] = (time.time(), payloads)
+    threading.Thread(target=_cache_persist, daemon=True).start()
 
 
 def search_stream(keyword, sources):
@@ -673,7 +704,7 @@ def _search_stream_live(keyword, sources):
                         return
                     # 给元数据 0.8s 聚合窗口，让高相关结果先验证（首批更准）
                     grace = (state['first_meta_at'] is not None
-                             and time.time() - state['first_meta_at'] < 0.8
+                             and time.time() - state['first_meta_at'] < 0
                              and state['sources_done'] < len(valid))
                     if heap and not grace:
                         _neg, _seq, token, payload = heapq.heappop(heap)
@@ -781,7 +812,7 @@ def _search_stream_live(keyword, sources):
         try:
             msg = out.get(timeout=1)
         except queue.Empty:
-            if time.time() - started > 240:  # 兜底上限，避免连接无限挂
+            if time.time() - started > 25:  # 兜底上限，避免连接无限挂
                 break
             continue
         if msg is None:
@@ -1265,7 +1296,8 @@ if __name__ == '__main__':
                     MANAGER.client(sid)
                 except Exception:
                     pass
-            for kw in ('热门歌曲',):  # 只预热首页，避免验证请求 thundering herd
+            for kw in ('热门歌曲','排行榜热歌','新歌','经典老歌','伤感情歌','抖音热歌','周杰伦','治愈系歌曲'):
+                if _cache_get(kw, defaults): continue
                 try:
                     collected = []
                     for msg in _search_stream_live(kw, defaults):
@@ -1275,5 +1307,6 @@ if __name__ == '__main__':
                     print(f'[prewarm] {kw}: {len(collected)} 首', flush=True)
                 except Exception as err:
                     print(f'[prewarm] {kw} 失败: {err}', file=sys.stderr, flush=True)
+        _cache_restore()
         threading.Thread(target=_prewarm, daemon=True).start()
     app.run(host=host, port=port, threaded=True, debug=False)

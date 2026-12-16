@@ -693,7 +693,7 @@ function closeDownloads() {
   $('#dlSheet').setAttribute('aria-hidden', 'true');
   $('#sheetBackdrop').hidden = true;
 }
-$('#dlOpenBtn').addEventListener('click', openDownloads);
+const _dlBtn = $('#dlOpenBtn'); if (_dlBtn) _dlBtn.addEventListener('click', openDownloads);
 $('#dlCloseBtn').addEventListener('click', closeDownloads);
 $('#sheetBackdrop').addEventListener('click', closeDownloads);
 
