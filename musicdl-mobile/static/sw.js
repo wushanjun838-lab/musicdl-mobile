@@ -1,6 +1,6 @@
 'use strict';
 /* 声轨 PWA Service Worker：只缓存应用外壳，绝不缓存 /api/（搜索/音频/封面/歌词/下载）。 */
-const CACHE = 'shenggui-shell-v4';
+const CACHE = 'shenggui-shell-v5';
 const SHELL = [
   '/',
   '/static/style.css',
