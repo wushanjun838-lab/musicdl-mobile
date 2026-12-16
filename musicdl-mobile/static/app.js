@@ -40,9 +40,8 @@ const FALLBACK_SOURCES = [
   { id: 'BodianMusicClient', label: '波点音乐', default: true },
   { id: 'NeteaseMusicClient', label: '网易云音乐', default: true },
   { id: 'JooxMusicClient', label: 'JOOX', default: true },
-  { id: 'FiveSingMusicClient', label: '5sing', default: false },
-  { id: 'StreetVoiceMusicClient', label: '街声', default: false },
-  { id: 'JamendoMusicClient', label: 'Jamendo', default: false },
+  { id: 'FiveSingMusicClient', label: '5sing', default: true },
+  { id: 'JamendoMusicClient', label: 'Jamendo', default: true },
 ];
 
 /* ---------------- 访问密码（后端设了 MUSICDL_ACCESS_PASSWORD 时） ---------------- */

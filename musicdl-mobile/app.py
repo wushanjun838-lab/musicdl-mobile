@@ -75,9 +75,9 @@ SUPPORTED_SOURCES = {
     'NeteaseMusicClient': {'label': '网易云音乐', 'short': 'Netease', 'default': True},  # v14 海棠直连解析修通
     'QianqianMusicClient': {'label': '千千音乐', 'short': 'Qianqian', 'default': False, 'available': False},  # 线上 resolve 0/6，默认关
     'JooxMusicClient':    {'label': 'JOOX',     'short': 'JOOX',    'default': True},
-    'FiveSingMusicClient': {'label': '5sing',   'short': 'FiveSing', 'default': False},
-    'StreetVoiceMusicClient': {'label': '街声', 'short': 'StreetVoice', 'default': False},
-    'JamendoMusicClient':     {'label': 'Jamendo', 'short': 'Jamendo', 'default': False},
+    'FiveSingMusicClient': {'label': '5sing',   'short': 'FiveSing', 'default': True},
+    'StreetVoiceMusicClient': {'label': '街声', 'short': 'StreetVoice', 'default': False, 'available': False},  # 实测0可播移除
+    'JamendoMusicClient':     {'label': 'Jamendo', 'short': 'Jamendo', 'default': True},
     # 2026-12-16 元数据接口实测返回空（上游封/需登录），保留可手动开启：
     'MiguMusicClient':    {'label': '咪咕音乐', 'short': 'Migu',    'default': False, 'available': False},
     'KugouMusicClient':   {'label': '酷狗音乐', 'short': 'Kugou',   'default': False, 'available': False},
@@ -590,7 +590,7 @@ def _resolve_track(entry, timeout=8):
 SOURCE_RELIABILITY = {
     'KuwoMusicClient': 40, 'BodianMusicClient': 30, 'JooxMusicClient': 10,
     'JamendoMusicClient': 20, 'StreetVoiceMusicClient': 15,
-    'FiveSingMusicClient': 12, 'NeteaseMusicClient': 25,
+    'FiveSingMusicClient': -30, 'NeteaseMusicClient': 25,
     'QQMusicClient': -40, 'QianqianMusicClient': -40,
     'MiguMusicClient': -20, 'KugouMusicClient': -20, 'SodaMusicClient': -20,
 }
@@ -994,7 +994,7 @@ def _search_stream_live(keyword, sources):
         if msg.startswith('event: result'):
             total += 1
         yield msg
-        if total >= 20:  # 首页/搜索够用即收尾, 不等全部验证完
+        if total >= 30:  # 首页/搜索够用即收尾, 不等全部验证完
             break
     with heap_cond:
         state['finished'] = True
