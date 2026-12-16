@@ -766,7 +766,53 @@ def _cache_restore():
         print(f'[cache] restore failed: {err}', file=sys.stderr, flush=True)
 
 
+_REFRESHING=set()
+_REFRESH_LOCK=threading.Lock()
+def _cache_revalidate(keyword, sources, ts, payloads):
+    """后台探活+刷新: 不阻塞首屏。死链剔除; 缓存旧或存活太少则后台重搜替换。"""
+    key=(keyword.strip().lower(),tuple(sources))
+    with _REFRESH_LOCK:
+        if key in _REFRESHING: return
+        _REFRESHING.add(key)
+    def work():
+        try:
+            alive={}
+            def _probe(pl):
+                e=REGISTRY.get(pl.get('token'))
+                if not e:return
+                url=getattr(e['song_info'],'download_url','')
+                if url=='mock://tone':alive[pl['token']]=pl;return
+                ok,total=_probe_audio(url,e.get('headers'),e.get('cookies'))
+                if ok and not _is_preview(e['song_info'],total):
+                    alive[pl['token']]=pl
+            ts_=[threading.Thread(target=_probe,args=(pl,),daemon=True) for pl in payloads[:36]]
+            for t in ts_:t.start()
+            for t in ts_:t.join(timeout=6)
+            kept=[alive[pl['token']] for pl in payloads if pl.get('token') in alive]
+            print(f'[cache] revalidate {keyword}: {len(kept)}/{len(payloads)} alive',flush=True)
+            if len(kept)>=8 and time.time()-ts<900:
+                with _SEARCH_CACHE_LOCK:_SEARCH_CACHE[key]=(ts,kept)
+                return
+            collected=[]
+            for msg in _search_stream_live(keyword,list(sources),max_playable=24):
+                if msg.startswith('event: result'):
+                    try:
+                        _p=json.loads(msg.split('data: ',1)[1])
+                        if _p.get('playable'):collected.append(_p)
+                    except Exception:pass
+            if len(collected)>=5:
+                _cache_put(keyword,list(sources),collected)
+                print(f'[cache] refreshed {keyword}: {len(collected)} 首',flush=True)
+            elif kept:
+                with _SEARCH_CACHE_LOCK:_SEARCH_CACHE[key]=(ts,kept)
+        except Exception as err:
+            print(f'[cache] revalidate {keyword} 失败: {err}',file=sys.stderr,flush=True)
+        finally:
+            with _REFRESH_LOCK:_REFRESHING.discard(key)
+    threading.Thread(target=work,daemon=True).start()
+
 def _cache_get(keyword, sources):
+    """v19 首屏秒开: 缓存命中立即返回(SWR), 探活/刷新全放后台, 不再等探活4秒。"""
     key = (keyword.strip().lower(), tuple(sources))
     with _SEARCH_CACHE_LOCK:
         hit = _SEARCH_CACHE.get(key)
@@ -774,27 +820,13 @@ def _cache_get(keyword, sources):
             _SEARCH_CACHE.pop(key, None)
             return None
         ts,payloads=hit
-    # 直链会过期: 缓存命中先并行探活, 死链剔除; 剩太少当未命中重新搜
-    alive={}
-    def _probe(pl):
-        e=REGISTRY.get(pl.get('token'))
-        if not e:return
-        url=getattr(e['song_info'],'download_url','')
-        if url=='mock://tone':alive[pl['token']]=pl;return
-        ok,total=_probe_audio(url,e.get('headers'),e.get('cookies'))
-        if ok and not _is_preview(e['song_info'],total):
-            pl=dict(pl);pl['playable']=True;pl['lazy']=False;pl['pending']=False
-            alive[pl['token']]=pl
-    ts_=[threading.Thread(target=_probe,args=(pl,),daemon=True) for pl in payloads[:36]]
-    for t in ts_:t.start()
-    for t in ts_:t.join(timeout=4)
-    kept=[alive[pl['token']] for pl in payloads if pl.get('token') in alive]
-    print(f'[cache] {keyword}: {len(kept)}/{len(payloads)} alive',flush=True)
-    if len(kept)<5:
-        with _SEARCH_CACHE_LOCK:_SEARCH_CACHE.pop(key,None)
-        return None
-    with _SEARCH_CACHE_LOCK:_SEARCH_CACHE[key]=(ts,kept)
-    return kept
+    out=[]
+    for pl in payloads:
+        pl=dict(pl);pl['playable']=True;pl['lazy']=False;pl['pending']=False
+        out.append(pl)
+    if time.time()-ts>300:
+        _cache_revalidate(keyword,sources,ts,payloads)
+    return out
 
 
 def _cache_put(keyword, sources, payloads):
@@ -843,7 +875,7 @@ def search_stream(keyword, sources):
     _cache_put(keyword, valid_sources, collected)
 
 
-def _search_stream_live(keyword, sources):
+def _search_stream_live(keyword, sources, max_playable=None):
     """元数据并行搜索 + 按相关性优先并行验证播放地址。
     只把验证可播的歌推给前端；解析不出的直接过滤，绝不出现在列表里。"""
     out = queue.Queue()
@@ -886,7 +918,7 @@ def _search_stream_live(keyword, sources):
                         _neg, _seq, token, payload = heapq.heappop(heap)
                         state['active_verify'] += 1
                         break
-                    if state['verified'] >= VERIFY_MAX_PLAYABLE or \
+                    if state['verified'] >= (max_playable or VERIFY_MAX_PLAYABLE) or \
                             state['verified'] + state['filtered'] >= VERIFY_MAX_ATTEMPTS:
                         if state['active_verify'] == 0:
                             state['finished'] = True
@@ -1479,26 +1511,36 @@ if __name__ == '__main__':
     print(f'  本机访问:   http://127.0.0.1:{port}')
     print(f'  手机访问:   http://<电脑局域网IP>:{port}（与电脑同一 Wi-Fi）\n')
     if not MOCK_MODE and os.environ.get('MUSICDL_PREWARM','1')=='1':
-        # 预热默认源 client + 首页分类缓存，打开首页/切分类秒出
+        # v19 预热: 立即启动(不等3秒), 首页词优先小批量先热, 其余并行, 每20分钟保活刷新
+        def _warm_one(kw, defaults, cap=16):
+            try:
+                with _SEARCH_CACHE_LOCK:
+                    hit=_SEARCH_CACHE.get((kw.strip().lower(),tuple(defaults)))
+                if hit and time.time()-hit[0]<900: return
+                collected=[]
+                for msg in _search_stream_live(kw,defaults,max_playable=cap):
+                    if msg.startswith('event: result'):
+                        _p=json.loads(msg.split('data: ',1)[1])
+                        if _p.get('playable'):collected.append(_p)
+                if collected:
+                    _cache_put(kw,defaults,collected)
+                    print(f'[prewarm] {kw}: {len(collected)} 首',flush=True)
+            except Exception as err:
+                print(f'[prewarm] {kw} 失败: {err}',file=sys.stderr,flush=True)
         def _prewarm():
-            defaults = [sid for sid in SOURCE_ORDER if SUPPORTED_SOURCES[sid]['default']]
+            defaults=[sid for sid in SOURCE_ORDER if SUPPORTED_SOURCES[sid]['default']]
             for sid in defaults:
-                try:
-                    MANAGER.client(sid)
-                except Exception:
-                    pass
-            for kw in ('热门歌曲','抖音热歌','经典老歌','怀旧金曲','周杰伦'):
-                if _cache_get(kw, defaults): continue
-                try:
-                    collected = []
-                    for msg in _search_stream_live(kw, defaults):
-                        if msg.startswith('event: result'):
-                            _p=json.loads(msg.split('data: ', 1)[1])
-                            if _p.get('playable'):collected.append(_p)
-                    _cache_put(kw, defaults, collected)
-                    print(f'[prewarm] {kw}: {len(collected)} 首', flush=True)
-                except Exception as err:
-                    print(f'[prewarm] {kw} 失败: {err}', file=sys.stderr, flush=True)
+                try:MANAGER.client(sid)
+                except Exception:pass
+            _warm_one('热门歌曲',defaults,16)
+            threads=[threading.Thread(target=_warm_one,args=(kw,defaults,16),daemon=True)
+                     for kw in ('抖音热歌','经典老歌','怀旧金曲','周杰伦')]
+            for t in threads:t.start()
+            for t in threads:t.join()
+            while True:
+                time.sleep(1200)
+                for kw in ('热门歌曲','抖音热歌','经典老歌','怀旧金曲','周杰伦'):
+                    _warm_one(kw,defaults,24)
         _cache_restore()
-        threading.Timer(3, _prewarm).start()
+        threading.Thread(target=_prewarm,daemon=True).start()
     app.run(host=host, port=port, threaded=True, debug=False)

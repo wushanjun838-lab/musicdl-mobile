@@ -1513,3 +1513,132 @@ body[data-view="home"] #results .card-name{font-size:15px;font-weight:450}
  .car-controls button{width:84px;height:84px;font-size:36px}
  .car-controls .car-play{width:112px;height:112px;font-size:46px}
 }
+
+/* ================= v19 Liquid Glass 严格规则 + 首屏秒开 =================
+   玻璃只在控制/导航层; 内容非玻璃; 厚度=层级; 不叠玻璃;
+   边缘1-2px冷白rim light无bloom; aurora品红靛蓝青紫低对比慢动;
+   主文字纯白, 次80%白; 可读性>透明度。 */
+:root{--text:#fff;--text-2:rgba(255,255,255,.8);--text-3:rgba(255,255,255,.62);
+ --rim:inset 0 1px 0 rgba(255,255,255,.62),inset 1px 0 0 rgba(255,255,255,.28),
+       inset -1px 0 0 rgba(190,220,255,.22),inset 0 -1px 0 rgba(160,200,255,.30)}
+body{background:#07081a}
+.bg{background:
+ radial-gradient(560px 480px at 8% 6%,rgba(214,40,140,.34),transparent 64%),
+ radial-gradient(620px 540px at 92% 22%,rgba(64,72,220,.36),transparent 66%),
+ radial-gradient(560px 520px at 84% 88%,rgba(20,170,190,.30),transparent 66%),
+ radial-gradient(520px 480px at 4% 96%,rgba(128,60,220,.30),transparent 66%),
+ linear-gradient(180deg,#0a0a24,#07081a 55%,#050614);
+ animation:breathe 18s ease-in-out infinite alternate}
+/* 内容层: 非玻璃 */
+.card,.tile,.mine-card,.scene-card,.quick-card,.album-card,.hero-main,
+body[data-view="home"] #results,body[data-view="home"] #results .card{
+ background:transparent;border:none;box-shadow:none;
+ backdrop-filter:none;-webkit-backdrop-filter:none}
+.card::after,.tile::after,.mine-card::after,.album-card::after,.hero-main::after{display:none}
+.hero-main{border-radius:20px;overflow:hidden}
+.album-cover,.card-cover,.mini-cover{border:none;box-shadow:none}
+.album-info{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
+body[data-view="home"] #results .card{border-bottom:1px solid rgba(255,255,255,.10)}
+/* 中厚: 按钮/chips/搜索胶囊/分类 */
+.home-search,.search,.cat,.chip,.disc-chip,.detail-ghost,.theme-opt,.age-opt{
+ background:rgba(18,20,42,.42);border:1px solid rgba(255,255,255,.30);
+ backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);
+ box-shadow:var(--rim);color:#fff}
+.cat{background:rgba(18,20,42,.30)}
+.cat.on{background:rgba(255,255,255,.92);color:#14142e;border-color:rgba(255,255,255,.9)}
+.chip.on{background:rgba(255,255,255,.20)!important;border-color:rgba(255,255,255,.75)}
+/* 最厚悬浮: 迷你播放器/导航/播放岛 */
+.mini-player,.bottom-nav{
+ background:rgba(14,16,38,.46);border:1px solid rgba(255,255,255,.38);
+ backdrop-filter:blur(22px) saturate(175%);-webkit-backdrop-filter:blur(22px) saturate(175%);
+ box-shadow:var(--rim),0 18px 44px rgba(0,0,0,.42)}
+.mini-play,.ctrl.play{background:rgba(255,255,255,.16);color:#fff;
+ border:1px solid rgba(255,255,255,.55);box-shadow:var(--rim);
+ backdrop-filter:blur(18px) saturate(170%);-webkit-backdrop-filter:blur(18px) saturate(170%)}
+.nav-item.on{color:#fff}
+/* 最厚弹窗/sheet */
+.dl-sheet,.action-sheet,.poster-sheet{
+ background:rgba(12,14,34,.58);border:1px solid rgba(255,255,255,.40);
+ backdrop-filter:blur(28px) saturate(180%);-webkit-backdrop-filter:blur(28px) saturate(180%);
+ box-shadow:var(--rim),0 24px 60px rgba(0,0,0,.5)}
+/* ---- 播放页: 封面全幅无玻璃卡 + 厚液态玻璃岛 ---- */
+.player-inner{padding:0;background:#07081a;overflow:hidden}
+.player-ambient{inset:0;height:64%;background-size:cover;background-position:center;
+ filter:none;opacity:1;transform:none;
+ -webkit-mask-image:linear-gradient(180deg,#000 62%,transparent 100%);
+ mask-image:linear-gradient(180deg,#000 62%,transparent 100%)}
+.player-inner::before{content:"";position:absolute;inset:0;z-index:0;
+ background:radial-gradient(520px 440px at 88% 58%,rgba(30,180,200,.28),transparent 66%),
+ radial-gradient(520px 460px at 6% 78%,rgba(128,60,220,.26),transparent 66%),
+ linear-gradient(180deg,transparent 44%,#07081a 72%)}
+.player-head{position:absolute;top:calc(var(--safe-t) + 14px);left:18px;right:18px;z-index:3}
+.player-circle{width:46px;height:46px;border-radius:50%;color:#fff;
+ background:rgba(14,16,38,.34);border:1px solid rgba(255,255,255,.42);
+ backdrop-filter:blur(16px) saturate(165%);-webkit-backdrop-filter:blur(16px) saturate(165%);
+ box-shadow:var(--rim)}
+.big-cover{display:none}
+.lyrics{position:absolute;left:24px;right:24px;bottom:calc(var(--safe-b) + 318px);z-index:2;
+ max-height:96px;overflow:hidden;text-align:center;
+ -webkit-mask-image:linear-gradient(180deg,transparent,#000 30%,#000 72%,transparent);
+ mask-image:linear-gradient(180deg,transparent,#000 30%,#000 72%,transparent)}
+.lr{color:rgba(255,255,255,.62)} .lr.active{color:#fff;text-shadow:none;font-size:19px}
+.waveform{position:absolute;left:26px;right:26px;bottom:calc(var(--safe-b) + 292px);z-index:2;
+ height:26px;display:flex;align-items:center;gap:2px;opacity:.9}
+.waveform i{flex:1;height:3px;border-radius:2px;background:rgba(160,240,255,.85);
+ transform-origin:center;animation:wave 1.15s ease-in-out infinite alternate}
+body:not(.is-playing) .waveform i{animation-play-state:paused;height:3px}
+@keyframes wave{from{transform:scaleY(.4)}to{transform:scaleY(4.2)}}
+@media (prefers-reduced-motion:reduce){.waveform i{animation:none}}
+.player-island{position:absolute;left:14px;right:14px;bottom:calc(var(--safe-b) + 14px);z-index:3;
+ border-radius:34px;padding:20px 22px 14px;color:#fff;
+ background:rgba(14,16,38,.46);border:1px solid rgba(255,255,255,.42);
+ backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);
+ box-shadow:var(--rim),0 22px 54px rgba(0,0,0,.46)}
+.player-island .player-meta{text-align:left;padding:0 0 8px}
+.player-island .player-meta h2{font-size:25px;font-weight:650;color:#fff}
+.player-island .player-meta p{font-size:15px;color:rgba(255,255,255,.8);margin-top:3px}
+.player-album{display:none}
+.player-island .seek-row{margin:6px 0 2px}
+.player-island .controls{display:flex;align-items:center;justify-content:space-between;padding:8px 2px 4px}
+.player-island .ctrl.play{width:84px;height:84px;border-radius:50%}
+.player-island .ctrl,.player-island .ctrl-side{color:#fff;background:transparent;border:none;box-shadow:none;backdrop-filter:none}
+.player-actions{background:transparent;border:none;box-shadow:none;backdrop-filter:none;
+ padding:8px 0 2px;margin:0}
+.player-actions button{color:rgba(255,255,255,.85);font-size:11px}
+.player-actions button svg{width:19px;height:19px}
+/* ---- 专注模式 ---- */
+.focus-mode{position:absolute;inset:0;z-index:6;display:none;flex-direction:column;
+ align-items:center;justify-content:center;gap:34px;padding:28px;
+ background:radial-gradient(520px 460px at 82% 16%,rgba(30,190,200,.34),transparent 66%),
+ radial-gradient(560px 500px at 12% 30%,rgba(96,60,230,.36),transparent 68%),
+ radial-gradient(500px 460px at 22% 88%,rgba(230,110,60,.26),transparent 68%),
+ radial-gradient(540px 480px at 90% 92%,rgba(40,110,230,.30),transparent 68%),
+ linear-gradient(180deg,#080a20,#050614)}
+.focus-mode.open{display:flex}
+.focus-bubble{width:min(64vw,300px);aspect-ratio:1;border-radius:50%;color:#fff;
+ display:grid;place-items:center;cursor:pointer;
+ background:radial-gradient(circle at 32% 26%,rgba(255,255,255,.22),rgba(255,255,255,.04) 46%,rgba(120,160,255,.08) 78%);
+ border:1.5px solid rgba(255,255,255,.55);
+ backdrop-filter:blur(10px) saturate(165%);-webkit-backdrop-filter:blur(10px) saturate(165%);
+ box-shadow:var(--rim),inset 0 0 42px rgba(170,210,255,.20),0 26px 60px rgba(0,0,0,.45)}
+.focus-bubble .ic-play{display:none}
+body:not(.is-playing) .focus-bubble .ic-play{display:block}
+body:not(.is-playing) .focus-bubble .ic-pause{display:none}
+.focus-pill{text-align:center;padding:13px 30px;border-radius:999px;color:#fff;
+ background:rgba(14,16,38,.40);border:1px solid rgba(255,255,255,.38);
+ backdrop-filter:blur(20px) saturate(175%);-webkit-backdrop-filter:blur(20px) saturate(175%);
+ box-shadow:var(--rim)}
+.focus-pill strong{display:block;font-size:17px;font-weight:600}
+.focus-pill small{display:block;font-size:13px;color:rgba(255,255,255,.8);margin-top:2px}
+.focus-exit{color:rgba(255,255,255,.8);font-size:14px;padding:12px 22px;border-radius:999px;
+ background:transparent;border:1px solid rgba(255,255,255,.30)}
+/* v19 player fix */
+.player-head #playerMoreBtn{margin-left:auto}
+.player-island .ctrl.play{width:84px;height:84px;flex:none;border-radius:50%;color:#fff;
+ background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.55);box-shadow:var(--rim);
+ backdrop-filter:blur(18px) saturate(170%);-webkit-backdrop-filter:blur(18px) saturate(170%)}
+.player-island .controls{gap:6px}
+.player-island .ctrl,.player-island .ctrl-side{width:52px;height:64px;flex:none}
+.waveform{bottom:calc(var(--safe-b) + 386px)}
+.lyrics{bottom:calc(var(--safe-b) + 420px)}
+.player-actions button{flex:1 1 21%;padding:6px 0}

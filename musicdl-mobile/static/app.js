@@ -82,19 +82,7 @@ function showLogin() {
   });
 }
 
-async function loadSources() {
-  let sources = FALLBACK_SOURCES;
-  try {
-    let res = await fetch('/api/sources');
-    if (res.status === 401) {
-      await showLogin();
-      res = await fetch('/api/sources');
-    }
-    if (!res.ok) throw new Error('sources ' + res.status);
-    sources = await res.json();
-  } catch {
-    toast('音乐源列表加载失败，已使用默认源');
-  }
+function renderChips(sources) {
   const wrap = $('#chips');
   wrap.innerHTML = '';
   sources.forEach((src) => {
@@ -106,11 +94,28 @@ async function loadSources() {
     chip.innerHTML = `<span class="dot"></span>${esc(src.label)}`;
     chip.addEventListener('click', () => {
       chip.classList.toggle('on');
-      if (!wrap.querySelector('.chip.on')) chip.classList.add('on'); // 至少保留一个源
+      if (!wrap.querySelector('.chip.on')) chip.classList.add('on');
       chip.setAttribute('aria-pressed', chip.classList.contains('on') ? 'true' : 'false');
     });
     wrap.appendChild(chip);
   });
+}
+async function loadSources() {
+  let sources = FALLBACK_SOURCES;
+  try {
+    let res = await fetch('/api/sources');
+    if (res.status === 401) {
+      window.__needHomeReload = true;
+      await showLogin();
+      res = await fetch('/api/sources');
+    }
+    if (!res.ok) throw new Error('sources ' + res.status);
+    sources = await res.json();
+  } catch {
+    toast('音乐源列表加载失败，已使用默认源');
+  }
+  renderChips(sources);
+  if (window.__needHomeReload) { window.__needHomeReload = false; runSearch(currentAge.q); }
 }
 const activeSources = () => [...document.querySelectorAll('.chip.on')].map((c) => c.dataset.id);
 const sourceLabel = (id) => {
@@ -135,7 +140,7 @@ function relevanceScore(t, q) {
   if (album.includes(kw) && name !== kw) score += 5;
   score += ({Kuwo:34,JOOX:32,Bodian:18}[t.source]||0); // 完整版源优先，波点易试听降权
   if (t.playable) score += 40;
-  if (typeof qualityPref!=='undefined'){if(qualityPref==='lossless'&&t.lossless)score+=25;if(qualityPref==='standard'&&!t.lossless)score+=8}
+  try{if(qualityPref==='lossless'&&t.lossless)score+=25;if(qualityPref==='standard'&&!t.lossless)score+=8}catch{}
   if (t.duration) score += 2;
   if (t.cover_url) score += 4;
   if (t.album) score += 3;
@@ -189,6 +194,23 @@ function showSkeleton() {
   }
 }
 
+/* v19 首屏秒开: 首页结果存本机, 打开先上屏缓存, 后台刷新替换 */
+const LS_HOME_CACHE='shenggui_home_cache';
+function saveHomeCache(q,list){
+  try{
+    const all=JSON.parse(localStorage.getItem(LS_HOME_CACHE)||'{}');
+    all[q]={ts:Date.now(),items:list.slice(0,30).map(t=>({...slimTrack(t),playable:true,lazy:false}))};
+    localStorage.setItem(LS_HOME_CACHE,JSON.stringify(all));
+  }catch{}
+}
+function loadHomeCache(q){
+  try{
+    const all=JSON.parse(localStorage.getItem(LS_HOME_CACHE)||'{}');
+    const hit=all[q];
+    if(!hit||Date.now()-hit.ts>86400000||!hit.items||!hit.items.length)return null;
+    return hit.items;
+  }catch{return null}
+}
 function runSearch(keyword) {
   const q = (keyword || $('#searchInput').value).trim();
   if (!q) { toast('先输入歌曲或艺人名称'); $('#searchInput').focus(); return; }
@@ -204,7 +226,15 @@ function runSearch(keyword) {
   allResults = [];
   renderCount = RENDER_BATCH;
   $('#placeholder').hidden = true;
-  showSkeleton(); // 立即给反馈，点击不再像没反应
+  let cachedShown=false;
+  const homeCached=(currentView==='home')?loadHomeCache(q):null;
+  if(homeCached){
+    cachedShown=true;
+    homeCached.forEach(t=>{t._score=relevanceScore(t,q);t._fromCache=true;tracks.set(t.token,t);allResults.push(t)});
+    renderResults(false);
+  } else {
+    showSkeleton();
+  }
   const sBtn = $('#searchBtn');
   sBtn.disabled = true;
   sBtn.classList.add('searching');
@@ -217,7 +247,7 @@ function runSearch(keyword) {
   let count = 0;
   let finished = false;
   let renderTimer = null;
-  setStatus(true, `正在搜索并验证可播「${q}」…`);
+  setStatus(true, cachedShown?`已显示上次推荐，正在更新…`:`正在搜索并验证可播「${q}」…`);
   const homeStatus = $('#homeStatus');
   if (homeStatus) homeStatus.textContent = `正在搜索「${q}」…`;
 
@@ -226,18 +256,24 @@ function runSearch(keyword) {
 
   const scheduleRender = () => {
     if (renderTimer) return;
-    renderTimer = setTimeout(() => { renderTimer = null; renderResults(false); }, 1500);
+    renderTimer = setTimeout(() => { renderTimer = null; renderResults(false); }, 400);
   };
 
   es.addEventListener('result', (ev) => {
     try {
       const t = JSON.parse(ev.data);
+      if (cachedShown) { // 首条新数据到, 撤下本机缓存换新结果
+        cachedShown=false;
+        const keep2=currentToken?tracks.get(currentToken):null;
+        tracks.clear(); if(keep2)tracks.set(currentToken,keep2);
+        allResults=[]; count=0;
+      }
       if (tracks.has(t.token)) return;
       t._score = relevanceScore(t, q);
       tracks.set(t.token, t);
       allResults.push(t);
       count++;
-      if (count === 1) renderResults(false); // 首批立即上屏
+      if (count===1||count===4||count===8) renderResults(false); // 首批立即上屏
       else scheduleRender();
       setStatus(true, `已验证可播 ${count} 首，继续验证中…`);
       if (homeStatus) homeStatus.textContent = `已验证可播 ${count} 首，继续验证中…`;
@@ -284,6 +320,7 @@ function runSearch(keyword) {
       if (homeStatus) homeStatus.textContent = '没有找到结果，换个分类试试';
     } else {
       renderResults(false);
+      if(currentView==='home'&&count>=5)saveHomeCache(q,[...allResults].sort((a,b)=>b._score-a._score));
       setStatus(false, `共 ${count} 首可播` + (problems.length ? `（${problems.join('；')}）` : ''));
       if (homeStatus) homeStatus.textContent = `共 ${count} 首可播 · 点专辑卡或歌曲播放`;
     }
@@ -402,7 +439,7 @@ async function play(token, skipCount = 0) {
   setCover($('#miniCover'), t, false);
   setCover($('#bigCover'), t, true);
   $('#playerAmbient').style.backgroundImage =
-    t.cover_url ? `url("${t.cover_url}")` : '';
+    t.cover_url ? `url("/api/cover/${encodeURIComponent(token)}")` : '';
   document.body.classList.add('resolving');
   syncCards();
   if (t.lazy) {
@@ -432,7 +469,10 @@ async function play(token, skipCount = 0) {
   document.body.classList.remove('resolving');
   $('#miniArtist').textContent = t.singers;
   audio.src = `/api/stream/${encodeURIComponent(token)}`;
-  audio.play().catch(() => toast('无法播放该曲目，可能已过期，请重新搜索'));
+  audio.play().catch(() => {
+    if (t._fromCache && typeof playStored==='function') { toast('正在为你换一首可播的…'); playStored(t); }
+    else toast('无法播放该曲目，可能已过期，请重新搜索');
+  });
   $('#seekBar').value = 0;
   updateSeekFill(0);
   $('#curTime').textContent = '0:00';
@@ -1346,9 +1386,9 @@ async function initApp() {
     location.reload();
   });
   switchView('home');
-  showSkeleton();
-  await loadSources();
-  runSearch(currentAge.q); // 首页推荐流（按年龄段推歌，后端预热缓存）
+  renderChips(FALLBACK_SOURCES); // 默认源先行, 不等 /api/sources
+  loadSources(); // 后台更新源列表/处理登录
+  runSearch(currentAge.q); // 首页推荐流: 本机缓存先上屏, 后台刷新
 }
 
 initApp().catch((e) => { console.error(e); toast('初始化失败，刷新试试'); });
@@ -2260,3 +2300,24 @@ audio.addEventListener('play',pushNativeState);
 audio.addEventListener('pause',pushNativeState);
 audio.addEventListener('loadedmetadata',pushNativeState);
 setInterval(pushNativeState,5000);
+
+/* v19 波形(岛外) + 专注模式 */
+(function(){
+  const wf=$('#waveform');
+  if(wf&&!wf.children.length){
+    for(let i=0;i<56;i++){const b=document.createElement('i');
+      b.style.animationDelay=(Math.sin(i*.55)*.45)+'s';
+      b.style.opacity=String(.45+Math.abs(Math.sin(i*.35))*.55);wf.appendChild(b);}
+  }
+  const fm=$('#focusMode');
+  const syncFocus=()=>{const t=tracks.get(currentToken);
+    if(t){$('#focusTitle').textContent=t.song_name;$('#focusArtist').textContent=t.singers||'';}};
+  const open=()=>{syncFocus();fm.classList.add('open');fm.setAttribute('aria-hidden','false');haptic();};
+  const close=()=>{fm.classList.remove('open');fm.setAttribute('aria-hidden','true');};
+  const fb=$('#focusBtn'); if(fb)fb.addEventListener('click',open);
+  const fx=$('#focusExit'); if(fx)fx.addEventListener('click',close);
+  const bub=$('#focusBubble'); if(bub)bub.addEventListener('click',()=>{haptic();togglePlay();});
+  if(fm)fm.addEventListener('click',(e)=>{if(e.target===fm)close();});
+  const _play=play;
+  play=async function(token,skip){await _play(token,skip);syncFocus();};
+})();

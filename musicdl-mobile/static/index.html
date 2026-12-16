@@ -12,7 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
-<link rel="stylesheet" href="/static/style.css?v=18">
+<link rel="stylesheet" href="/static/style.css?v=19">
 </head>
 <body>
 <div class="bg" aria-hidden="true"></div>
@@ -162,7 +162,7 @@
         <div class="setting-row static"><span>存储占用</span><span class="setting-sub" id="storageSub">计算中…</span></div>
         <button class="setting-row" id="clearCacheBtn" type="button"><span>清理缓存（保留收藏与记录）</span></button>
         <button class="setting-row" id="clearOfflineBtn" type="button"><span>删除离线歌曲</span></button>
-        <div class="setting-row static"><span>关于声轨</span><span class="setting-sub">musicdl 手机版 v18 · 自用</span></div>
+        <div class="setting-row static"><span>关于声轨</span><span class="setting-sub">musicdl 手机版 v19 · 自用</span></div>
         <button class="setting-row" id="fadeBtn" type="button"><span>淡入淡出切歌</span><span class="setting-sub" id="fadeSub">关</span></button>
         <button class="setting-row" id="mineSourcesBtn" type="button"><span>音乐源开关</span><span class="setting-sub">在搜索页顶部切换</span></button>
         <div class="setting-row static"><span>访问密码</span><span class="setting-sub">输入一次长期记住</span></div>
@@ -230,11 +230,6 @@
       <button class="icon-btn player-circle" id="playerCloseBtn" type="button" aria-label="收起播放页">
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 9l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
-      <div class="player-meta">
-        <h2 id="playerTitle">未在播放</h2>
-        <p id="playerArtist">选择一首歌开始</p>
-        <p class="player-album" id="playerAlbum"></p>
-      </div>
       <button class="icon-btn player-circle" id="playerMoreBtn" type="button" aria-label="更多">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg>
       </button>
@@ -245,6 +240,13 @@
 
     <div class="lyrics" id="lyrics" aria-label="歌词"><div class="lyric-empty">暂无歌词</div></div>
 
+    <div class="waveform" id="waveform" aria-hidden="true"></div>
+    <div class="player-island">
+      <div class="player-meta">
+        <h2 id="playerTitle">未在播放</h2>
+        <p id="playerArtist">选择一首歌开始</p>
+        <p class="player-album" id="playerAlbum"></p>
+      </div>
     <div class="seek-row">
       <div class="seek-wrap">
         <div class="seek-bubble" id="seekBubble" aria-hidden="true">0:00</div>
@@ -252,7 +254,6 @@
       </div>
       <div class="seek-times"><span class="time" id="curTime">0:00</span><span class="time" id="durTime">0:00</span></div>
     </div>
-
     <div class="controls">
       <button class="round-btn ctrl-side" id="playerFavBtn" type="button" aria-label="收藏当前歌曲">
         <svg viewBox="0 0 24 24" width="27" height="27" aria-hidden="true"><path d="M12 20.5C6 16.5 3 13.3 3 9.6 3 6.9 5 5 7.5 5c1.8 0 3.4 1 4.5 2.6C13.1 6 14.7 5 16.5 5 19 5 21 6.9 21 9.6c0 3.7-3 6.9-9 10.9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
@@ -302,6 +303,19 @@
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 6h13M4 11h13M4 16h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M15 14.5 20 17.5l-5 3z" fill="currentColor"/></svg>
         <span>播放列表</span>
       </button>
+      <button type="button" id="focusBtn">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/></svg>
+        <span>专注</span>
+      </button>
+    </div>
+    </div>
+    <div class="focus-mode" id="focusMode" aria-hidden="true">
+      <button class="focus-bubble" id="focusBubble" type="button" aria-label="播放或暂停">
+        <svg class="ic-play" viewBox="0 0 24 24" width="54" height="54" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+        <svg class="ic-pause" viewBox="0 0 24 24" width="54" height="54" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>
+      </button>
+      <div class="focus-pill"><strong id="focusTitle">未在播放</strong><small id="focusArtist"></small></div>
+      <button class="focus-exit" id="focusExit" type="button">退出专注</button>
     </div>
   </div>
 </section>
@@ -368,6 +382,6 @@
 </section>
 <audio id="audio" preload="metadata"></audio>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="/static/app.js?v=18"></script>
+<script src="/static/app.js?v=19"></script>
 </body>
 </html>
