@@ -36,18 +36,13 @@ function preloadCovers(list){(list||[]).slice(0,16).forEach(t=>{if(t.cover_url&&
 
 /* ---------------- 音乐源 ---------------- */
 const FALLBACK_SOURCES = [
-  { id: 'QQMusicClient', label: 'QQ音乐', default: false },
   { id: 'KuwoMusicClient', label: '酷我音乐', default: true },
   { id: 'BodianMusicClient', label: '波点音乐', default: true },
   { id: 'NeteaseMusicClient', label: '网易云音乐', default: true },
-  { id: 'QianqianMusicClient', label: '千千音乐', default: false },
   { id: 'JooxMusicClient', label: 'JOOX', default: true },
-  { id: 'FiveSingMusicClient', label: '5sing', default: true },
-  { id: 'StreetVoiceMusicClient', label: '街声', default: true },
-  { id: 'JamendoMusicClient', label: 'Jamendo', default: true },
-  { id: 'MiguMusicClient', label: '咪咕音乐', default: false },
-  { id: 'KugouMusicClient', label: '酷狗音乐', default: false },
-  { id: 'SodaMusicClient', label: '汽水音乐', default: false },
+  { id: 'FiveSingMusicClient', label: '5sing', default: false },
+  { id: 'StreetVoiceMusicClient', label: '街声', default: false },
+  { id: 'JamendoMusicClient', label: 'Jamendo', default: false },
 ];
 
 /* ---------------- 访问密码（后端设了 MUSICDL_ACCESS_PASSWORD 时） ---------------- */
@@ -220,7 +215,7 @@ function runSearch(keyword) {
   let count = 0;
   let finished = false;
   let renderTimer = null;
-  setStatus(true, `正在全网搜索「${q}」…`);
+  setStatus(true, `正在搜索并验证可播「${q}」…`);
   const homeStatus = $('#homeStatus');
   if (homeStatus) homeStatus.textContent = `正在搜索「${q}」…`;
 
@@ -242,8 +237,8 @@ function runSearch(keyword) {
       count++;
       if (count === 1) renderResults(false); // 首批立即上屏
       else scheduleRender();
-      setStatus(true, `已找到 ${count} 首，验证可播中…`);
-      if (homeStatus) homeStatus.textContent = `已找到 ${count} 首，验证可播中…`;
+      setStatus(true, `已验证可播 ${count} 首，继续验证中…`);
+      if (homeStatus) homeStatus.textContent = `已验证可播 ${count} 首，继续验证中…`;
     } catch { /* 单条数据损坏不影响其余结果 */ }
   });
   es.addEventListener('verified', (ev) => {
@@ -421,18 +416,10 @@ async function play(token, skipCount = 0) {
       if (token !== currentToken) return;
       document.body.classList.remove('resolving');
       t._resolveFailed = true;
-      // 自动跳到下一首能听的（上限 8 首），不让用户卡在解析中
-      const i = queue.indexOf(token);
-      const nextTok = skipCount < 8
-        ? queue.slice(i + 1).find((x) => { const n = tracks.get(x); return n && !n._resolveFailed; })
-        : null;
-      if (nextTok) {
-        toast('这首播不了，自动播放下一首…');
-        play(nextTok, skipCount + 1);
-      } else {
-        $('#miniArtist').textContent = t.singers;
-        toast('这首暂时播不了，换一首试试');
-      }
+      // v14: 首页只显示已验证可播, 不再靠自动下一首掩盖
+      $('#miniArtist').textContent = t.singers;
+      toast('这首暂时播不了，已从列表移除');
+      tracks.delete(token); allResults=allResults.filter(x=>x.token!==token); renderResults(false);
       return;
     } finally { clearTimeout(timer); }
   }
@@ -497,11 +484,8 @@ let audioErrSkips = 0;
 audio.addEventListener('error', () => {
   if (!currentToken || !audio.src) return;
   const t = tracks.get(currentToken); if (t) t._resolveFailed = true;
-  if (audioErrSkips < 8 && queue.length > 1) {
-    audioErrSkips++;
-    toast('这首播放出错，自动播放下一首…');
-    step(1);
-  } else toast('播放出错，请换一首试试');
+  toast('这首播放出错，已从列表移除');
+  tracks.delete(currentToken); allResults=allResults.filter(x=>x.token!==currentToken); renderResults(false);
 });
 audio.addEventListener('playing', () => { audioErrSkips = 0; });
 

@@ -2,11 +2,11 @@
 /* 声轨 PWA Service Worker v6：只缓存应用外壳，绝不缓存 /api/。
    静态资源网络优先（新版立即生效，避免新 HTML 配旧 JS/CSS 点击无反应），
    离线时回退缓存。 */
-const CACHE = 'shenggui-shell-v13';
+const CACHE = 'shenggui-shell-v14';
 const SHELL = [
   '/',
-  '/static/style.css?v=13',
-  '/static/app.js?v=13',
+  '/static/style.css?v=14',
+  '/static/app.js?v=14',
   '/manifest.webmanifest',
   '/static/icons/icon-192.png',
   '/static/icons/icon-512.png',
