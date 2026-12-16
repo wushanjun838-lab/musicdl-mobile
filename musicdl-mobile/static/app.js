@@ -227,9 +227,17 @@ function runSearch(keyword) {
       count++;
       if (count === 1) renderResults(false); // 首批立即上屏
       else scheduleRender();
-      setStatus(true, `已验证可播 ${count} 首，继续验证中…`);
-      if (homeStatus) homeStatus.textContent = `已验证可播 ${count} 首，继续验证中…`;
+      setStatus(true, `已找到 ${count} 首，验证可播中…`);
+      if (homeStatus) homeStatus.textContent = `已找到 ${count} 首，验证可播中…`;
     } catch { /* 单条数据损坏不影响其余结果 */ }
+  });
+  es.addEventListener('verified', (ev) => {
+    try { const d = JSON.parse(ev.data); const t = tracks.get(d.token);
+      if (t) { t.playable = true; t.pending = false; t._score = relevanceScore(t, q); scheduleRender(); } } catch {}
+  });
+  es.addEventListener('remove', (ev) => {
+    try { const d = JSON.parse(ev.data);
+      if (tracks.delete(d.token)) { allResults = allResults.filter((x) => x.token !== d.token); count = Math.max(0, count - 1); scheduleRender(); } } catch {}
   });
   es.addEventListener('source_done', (ev) => {
     const d = JSON.parse(ev.data);

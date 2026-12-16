@@ -85,11 +85,11 @@ SUPPORTED_SOURCES = {
 }
 SOURCE_ORDER = list(SUPPORTED_SOURCES.keys())
 
-SEARCH_SIZE_PER_SOURCE = int(os.environ.get('MUSICDL_SEARCH_SIZE', '60'))
+SEARCH_SIZE_PER_SOURCE = int(os.environ.get('MUSICDL_SEARCH_SIZE', '30'))
 # 两阶段搜索：第一阶段只拿元数据列表（每源多页并行，一页 50 条），
 # 播放/下载链接与歌词在点击时才懒解析（见 _resolve_track）。
 SEARCH_PAGE_SIZE = int(os.environ.get('MUSICDL_PAGE_SIZE', '30'))
-PER_SOURCE_TIMEOUT = int(os.environ.get('MUSICDL_SOURCE_TIMEOUT', '8'))
+PER_SOURCE_TIMEOUT = int(os.environ.get('MUSICDL_SOURCE_TIMEOUT', '5'))
 SEARCH_CACHE_TTL = int(os.environ.get('MUSICDL_SEARCH_CACHE_TTL', '21600'))
 RESULT_EXT_TO_MIME = {
     'mp3': 'audio/mpeg', 'flac': 'audio/flac', 'wav': 'audio/wav',
@@ -367,6 +367,51 @@ def _is_lazy(song_info):
     return getattr(song_info, 'download_url', None) == LAZY_URL
 
 
+
+def _direct_resolve(entry, timeout=3):
+    """v9 直连竞速: 酷我/波点同 rid, 三个播放接口并行, 先到先得。
+    跳过 musicdl 串行试接口+音频测试+歌词(每首慢 5-15s 的主因)。"""
+    import copy as _copy, random as _random
+    song = entry['song_info']; source = entry['source']
+    if source not in ('KuwoMusicClient', 'BodianMusicClient'):
+        return None
+    sr = (getattr(song, 'raw_data', None) or {}).get('search') or {}
+    rid = str(sr.get('MUSICRID') or sr.get('musicrid') or sr.get('id') or
+              getattr(song, 'identifier', '') or '').removeprefix('MUSIC_')
+    if not rid or not rid.isdigit():
+        return None
+    ua = {'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/148.0.0.0 Safari/537.36'}
+    reqs = [
+        (f'https://musicapi.haitangw.net/music/kw.php?id={rid}&level=standard&type=json', ua),
+        ('https://nmobi.kuwo.cn/mobi.s?f=web&source=kwplayercar_ar_6.0.0.9_B_jiakong_vh.apk'
+         f'&type=convert_url_with_sign&rid={rid}&br=2000kflac'
+         f'&user={_random.randint(0,4294967295)}&loginUid={_random.randint(0,4294967295)}', ua),
+    ]
+    found = {}
+    def go(url, headers):
+        try:
+            r = requests.get(url, headers=headers, timeout=timeout, verify=False)
+            data = r.json()
+            url2 = ((data.get('data') or {}).get('url') or data.get('url') or '')
+            if isinstance(url2, str) and url2.startswith('http') and 'url' not in found:
+                found['url'] = url2
+        except Exception:
+            pass
+    ts = [threading.Thread(target=go, args=r, daemon=True) for r in reqs]
+    for t in ts: t.start()
+    deadline = time.time() + timeout
+    while time.time() < deadline and 'url' not in found:
+        if not any(t.is_alive() for t in ts): break
+        time.sleep(0.03)
+    if 'url' not in found:
+        return None
+    resolved = _copy.copy(song)
+    resolved.download_url = found['url']
+    ext = found['url'].split('?')[0].rsplit('.', 1)[-1].lower()
+    resolved.ext = ext if ext in RESULT_EXT_TO_MIME else 'mp3'
+    resolved.download_url_status = {'ok': True, 'direct': True}
+    return resolved
+
 def _resolve_track(entry, timeout=8):
     """点击播放/下载时才解析直链+歌词：调用类上的原始 parse 方法。"""
     song = entry['song_info']
@@ -377,6 +422,10 @@ def _resolve_track(entry, timeout=8):
         if not _is_lazy(song):
             return song
         source = entry['source']
+        direct = _direct_resolve(entry, timeout=min(timeout, 4.5))
+        if direct is not None:
+            entry['song_info'] = direct
+            return direct
         client = MANAGER.client(source)
         sr = (getattr(song, 'raw_data', None) or {}).get('search')
         result = {}
@@ -406,12 +455,10 @@ def _resolve_track(entry, timeout=8):
                         cands['official'] = cand; return
                     if cand is not None and 'official' not in cands:
                         cands['official'] = cand
-            # v8: 第三方先行1.2s, 无果官方并行竞速(全并行会打爆上游限流)
-            ts = [threading.Thread(target=run_third, daemon=True)]
-            ts[0].start(); ts[0].join(1.2)
-            if not any(c is not None and not _is_lazy(c) and getattr(c, 'with_valid_download_url', False) for c in cands.values()):
-                ot = threading.Thread(target=run_official, daemon=True)
-                ot.start(); ts.append(ot)
+            # v9: 第三方+官方立即并行竞速, 硬超时截断
+            ts = [threading.Thread(target=run_third, daemon=True),
+                  threading.Thread(target=run_official, daemon=True)]
+            for t in ts: t.start()
             deadline = time.time() + timeout
             while time.time() < deadline:
                 for cand in cands.values():
@@ -456,10 +503,10 @@ SOURCE_RELIABILITY = {
     'QQMusicClient': -40, 'QianqianMusicClient': -40,
     'MiguMusicClient': -20, 'KugouMusicClient': -20, 'SodaMusicClient': -20,
 }
-VERIFY_WORKERS = int(os.environ.get('MUSICDL_VERIFY_WORKERS', '16'))
-VERIFY_MAX_PLAYABLE = int(os.environ.get('MUSICDL_VERIFY_MAX', '60'))
-VERIFY_MAX_ATTEMPTS = int(os.environ.get('MUSICDL_VERIFY_ATTEMPTS', '48'))
-RESOLVE_TIMEOUT = int(os.environ.get('MUSICDL_RESOLVE_TIMEOUT', '6'))
+VERIFY_WORKERS = int(os.environ.get('MUSICDL_VERIFY_WORKERS', '6'))
+VERIFY_MAX_PLAYABLE = int(os.environ.get('MUSICDL_VERIFY_MAX', '36'))
+VERIFY_MAX_ATTEMPTS = int(os.environ.get('MUSICDL_VERIFY_ATTEMPTS', '54'))
+RESOLVE_TIMEOUT = float(os.environ.get('MUSICDL_RESOLVE_TIMEOUT', '5'))
 
 
 def _relevance_score(song_info, keyword, source):
@@ -660,9 +707,11 @@ def search_stream(keyword, sources):
         return
     collected = []
     for msg in _search_stream_live(keyword, sources):
-        if msg.startswith('event: result'):
+        if msg.startswith('event: result') or msg.startswith('event: verified'):
             try:
-                collected.append(json.loads(msg.split('data: ', 1)[1]))
+                _p = json.loads(msg.split('data: ', 1)[1])
+                if _p.get('playable'):
+                    collected.append(_p)
             except Exception:
                 pass
         yield msg
@@ -688,7 +737,12 @@ def _search_stream_live(keyword, sources):
     def emit(event, data):
         out.put(f'event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n')
 
-    def collect(token, payload, score):
+    RELIABLE = {'KuwoMusicClient', 'BodianMusicClient', 'JooxMusicClient'}
+    def collect(token, payload, score, source=None):
+        # v9 首批秒出: 可靠源元数据先上屏, 后台验证, 失败发 remove 移除
+        if source in RELIABLE:
+            _p = dict(payload); _p['pending'] = True; _p['playable'] = False
+            emit('result', _p)
         with heap_cond:
             state['seq'] += 1
             if state['first_meta_at'] is None:
@@ -739,18 +793,24 @@ def _search_stream_live(keyword, sources):
                 else:
                     state['filtered'] += 1
                 heap_cond.notify_all()
+            _src = entry['source'] if entry else None
             if ok:
-                payload = dict(payload)
-                payload['playable'] = True
-                payload['lazy'] = False
-                # 解析后 ext/时长/封面更准，刷新 payload
-                try:
-                    payload.update(_track_payload(entry['song_info'], token))
+                if _src in RELIABLE:
+                    _vp = dict(payload); _vp['playable'] = True; _vp['pending'] = False
+                    emit('verified', _vp)
+                else:
+                    payload = dict(payload)
                     payload['playable'] = True
                     payload['lazy'] = False
-                except Exception:
-                    pass
-                emit('result', payload)
+                    try:
+                        payload.update(_track_payload(entry['song_info'], token))
+                        payload['playable'] = True
+                        payload['lazy'] = False
+                    except Exception:
+                        pass
+                    emit('result', payload)
+            elif _src in RELIABLE:
+                emit('remove', {'token': token})
 
     def run_source(source):
         buckets = []
@@ -779,13 +839,13 @@ def _search_stream_live(keyword, sources):
             while True:
                 while len(cursors) < len(buckets): cursors.append(0)
                 count += _drain(buckets, cursors, source, seen_identifiers,
-                                seen_lock, emit, collect=collect, keyword=keyword,
+                                seen_lock, emit, collect=lambda tok, pay, sc, _s=source: collect(tok, pay, sc, _s), keyword=keyword,
                                 triple_counts=triple_counts)
                 if not w.is_alive() or time.time() > deadline: break
                 time.sleep(0.12)
             while len(cursors) < len(buckets): cursors.append(0)
             count += _drain(buckets, cursors, source, seen_identifiers,
-                            seen_lock, emit, collect=collect, keyword=keyword,
+                            seen_lock, emit, collect=lambda tok, pay, sc, _s=source: collect(tok, pay, sc, _s), keyword=keyword,
                             triple_counts=triple_counts)
             if src_state['error'] is not None and count == 0:
                 emit('source_error', {'source': source, 'message': str(src_state['error'])})
@@ -812,12 +872,12 @@ def _search_stream_live(keyword, sources):
         try:
             msg = out.get(timeout=1)
         except queue.Empty:
-            if time.time() - started > 25:  # 兜底上限，避免连接无限挂
+            if time.time() - started > 15:  # 兜底上限，避免连接无限挂
                 break
             continue
         if msg is None:
             break
-        if msg.startswith('event: result'):
+        if msg.startswith('event: result') or msg.startswith('event: verified'):
             total += 1
         yield msg
     with heap_cond:
@@ -858,7 +918,7 @@ def _drain(buckets, cursors, source, seen, lock, emit, collect=None, keyword='',
                     if ident is not None and ident in seen:
                         continue
                     # 同名同歌手同专辑最多保留 3 个源版本，验证失败还有替补
-                    if triple[1] and triple_counts is not None and triple_counts.get(triple, 0) >= 3:
+                    if triple[1] and triple_counts is not None and triple_counts.get(triple, 0) >= 2:
                         continue
                     if ident is not None:
                         seen.add(ident)
@@ -1296,17 +1356,17 @@ if __name__ == '__main__':
                     MANAGER.client(sid)
                 except Exception:
                     pass
-            for kw in ('热门歌曲','排行榜热歌','新歌','经典老歌','伤感情歌','抖音热歌','周杰伦','治愈系歌曲'):
+            for kw in ('热门歌曲','周杰伦'):
                 if _cache_get(kw, defaults): continue
                 try:
                     collected = []
                     for msg in _search_stream_live(kw, defaults):
-                        if msg.startswith('event: result'):
+                        if msg.startswith('event: verified'):
                             collected.append(json.loads(msg.split('data: ', 1)[1]))
                     _cache_put(kw, defaults, collected)
                     print(f'[prewarm] {kw}: {len(collected)} 首', flush=True)
                 except Exception as err:
                     print(f'[prewarm] {kw} 失败: {err}', file=sys.stderr, flush=True)
         _cache_restore()
-        threading.Thread(target=_prewarm, daemon=True).start()
+        threading.Timer(8, _prewarm).start()
     app.run(host=host, port=port, threaded=True, debug=False)

@@ -870,3 +870,101 @@ body{background:var(--bg);color:var(--text)}
 .lyrics{background:rgba(255,255,255,.72);border:1px solid #eaecf0;border-radius:16px}
 
 .tile .tile-glow{opacity:.18}
+
+/* ================= v9 深色磨砂整机（西瓜同学·玻璃拟态 02 磨砂） =================
+   设计语言拆解: 深色透底——背景彩色光晕透过磨砂面决定卡片色板;
+   整机一块磨砂: 顶栏/分类/卡片/导航同材质同圆角体系;
+   胶囊分类选中=暖黄实心(截图02), 其余深色磨砂胶囊;
+   卡片混排(专辑横滑+瓷砖+列表), 底部悬浮磨砂导航;
+   保留 Orbix 标准化间距/字号/完整流程, 只换材质与色板。 */
+:root{--bg:#0a0f1e;--text:#f5f7fc;--text-2:rgba(235,240,255,.66);--text-3:rgba(235,240,255,.42);
+  --accent:#f0c475;--accent-grad:linear-gradient(135deg,#f6d08a,#e8a75c);
+  --glass:rgba(255,255,255,.08);--glass-soft:rgba(255,255,255,.06);
+  --edge-hi:rgba(255,255,255,.38);--edge-lo:rgba(255,255,255,.08);
+  --inset-hi:inset 0 1px 0 rgba(255,255,255,.28);
+  --shadow:0 14px 36px rgba(0,0,0,.42);--coral:#f0c475;--amber:#f0c475}
+body{background:var(--bg);color:var(--text)}
+.bg{background:
+  radial-gradient(560px 460px at 88% -8%,rgba(240,180,100,.30),transparent 64%),
+  radial-gradient(540px 460px at -14% 14%,rgba(80,110,255,.32),transparent 66%),
+  radial-gradient(560px 500px at 112% 68%,rgba(40,180,170,.22),transparent 66%),
+  radial-gradient(520px 440px at 0% 108%,rgba(150,100,230,.26),transparent 66%),
+  linear-gradient(180deg,#0d1428,#0a0f1e 55%,#080c18)}
+.greeting{color:var(--text)} .greeting-sub{color:var(--text-2)}
+.section-title{color:var(--text)} .home-status{color:var(--text-3)}
+/* 磨砂面统一材质 */
+.cat,.chip,.search,.card,.tile,.mine-card,.lyrics,.dl-item{
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);
+  backdrop-filter:blur(22px) saturate(170%);-webkit-backdrop-filter:blur(22px) saturate(170%);
+  box-shadow:var(--inset-hi),0 10px 28px rgba(0,0,0,.32);color:var(--text)}
+.cat{color:var(--text-2)} .cat.on{background:var(--accent-grad);color:#231708;border-color:transparent;
+  font-weight:750;box-shadow:0 10px 26px rgba(232,167,92,.35)}
+.chip{color:var(--text-2)} .chip.on{background:var(--accent-grad);color:#231708}
+.chip.on .dot{background:#231708;box-shadow:none}
+.search input{color:var(--text)} .search input::placeholder{color:var(--text-3)}
+.search-icon{color:var(--text-2)}
+.search button{background:var(--accent-grad);color:#231708;box-shadow:0 8px 20px rgba(232,167,92,.35)}
+.card:active{background:rgba(255,255,255,.13)}
+.card.playing{background:rgba(240,196,117,.14);border-color:rgba(240,196,117,.5);box-shadow:var(--inset-hi),0 12px 30px rgba(0,0,0,.4)}
+.card-name{color:var(--text)} .card.playing .card-name{color:var(--accent)}
+.card-artist,.card-sub{color:var(--text-2)}
+.tag{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.12);color:var(--text-2)}
+.card-btn{color:var(--text)} .card-btn.play{color:var(--accent)}
+.card-btn.fav{color:rgba(235,240,255,.4)} .card-btn.fav.on{color:#ff7a9c}
+.card-btn:active{background:rgba(255,255,255,.1)}
+.album-cover{border:1px solid rgba(255,255,255,.22);border-radius:20px;
+  box-shadow:var(--inset-hi),0 22px 44px rgba(0,0,0,.5)}
+.album-name{color:var(--text)} .album-artist{color:var(--text-2)}
+.album-play{background:rgba(20,26,44,.55);color:#fff;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border:1px solid rgba(255,255,255,.35)}
+.album-card.center .album-play{background:var(--accent-grad);color:#231708}
+.tile h3{color:var(--text)} .tile p{color:var(--text-2)} .tile .tile-glow{opacity:.35}
+.profile-text h2{color:var(--text)} .profile-text p,.mine-row-sub,.setting-sub{color:var(--text-2)}
+.mine-empty{color:var(--text-3)} .setting-row{color:var(--text);border-bottom-color:rgba(255,255,255,.09)}
+#historyList,#favList{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.13);
+  backdrop-filter:blur(22px) saturate(170%);-webkit-backdrop-filter:blur(22px) saturate(170%)}
+#historyList .card,#favList .card{border-bottom-color:rgba(255,255,255,.08)}
+/* 悬浮磨砂导航+迷你播放器: 整机磨砂最强一层 */
+.bottom-nav,.mini-player{background:rgba(18,24,42,.58);border:1px solid rgba(255,255,255,.18);
+  backdrop-filter:blur(34px) saturate(190%);-webkit-backdrop-filter:blur(34px) saturate(190%);
+  box-shadow:var(--inset-hi),0 20px 48px rgba(0,0,0,.55)}
+.nav-item{color:var(--text-2)} .nav-item.on{background:var(--accent-grad);color:#231708;box-shadow:0 10px 24px rgba(232,167,92,.35)}
+.mini-title{color:var(--text)} .mini-artist{color:var(--text-2)}
+.round-btn{color:var(--text)} .round-btn:active{background:rgba(255,255,255,.1)}
+.mini-play{background:var(--accent-grad);color:#231708;box-shadow:0 10px 24px rgba(232,167,92,.4)}
+.mini-progress{background:rgba(255,255,255,.14)} .mini-progress i{background:var(--accent-grad)}
+.brand-mark span{background:var(--accent-grad)}
+.icon-btn{background:rgba(255,255,255,.08);color:var(--text);border:1px solid rgba(255,255,255,.16);
+  backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
+.install-btn{color:var(--accent)}
+/* 播放页深色磨砂 */
+.player-inner{background:
+  radial-gradient(560px 460px at 88% -8%,rgba(240,180,100,.30),transparent 64%),
+  radial-gradient(540px 460px at -14% 22%,rgba(80,110,255,.32),transparent 66%),
+  radial-gradient(560px 500px at 112% 95%,rgba(150,100,230,.26),transparent 66%),
+  linear-gradient(180deg,#0d1428,#080c18)}
+.player-meta h2{color:var(--text)} .player-meta p,.player-source{color:var(--text-2)}
+.big-cover{border:1px solid rgba(255,255,255,.24);box-shadow:var(--inset-hi),0 30px 60px rgba(0,0,0,.55)}
+.lr{color:var(--text-3)} .lr.active{color:var(--accent)} .lyric-empty{color:var(--text-3)}
+.time{color:var(--text-2)}
+.seek::-webkit-slider-runnable-track{background:linear-gradient(90deg,#f6d08a,#e8a75c var(--p,0%),rgba(255,255,255,.16) var(--p,0%))}
+.ctrl{background:rgba(255,255,255,.09);color:var(--text);border:1px solid rgba(255,255,255,.18);
+  backdrop-filter:blur(22px) saturate(170%);-webkit-backdrop-filter:blur(22px) saturate(170%);
+  box-shadow:var(--inset-hi),0 12px 30px rgba(0,0,0,.45)}
+.ctrl.play{background:var(--accent-grad);color:#231708;box-shadow:0 16px 38px rgba(232,167,92,.45)}
+.dl-sheet{background:rgba(16,22,40,.72);border-top:1px solid rgba(255,255,255,.18);
+  backdrop-filter:blur(34px) saturate(190%);-webkit-backdrop-filter:blur(34px) saturate(190%)}
+.sheet-head h2{color:var(--text)} .sheet-note,.dl-empty{color:var(--text-2)}
+.dl-name{color:var(--text)} .dl-stat{color:var(--text-2)}
+.dl-bar{background:rgba(255,255,255,.14)} .dl-bar i{background:var(--accent-grad)}
+.dl-save{background:var(--accent-grad);color:#231708}
+.toast{background:rgba(240,196,117,.95);color:#231708;border:1px solid rgba(255,255,255,.4)}
+.placeholder{color:var(--text-2)} .placeholder h2{color:var(--text)}
+.load-more,.search-status{color:var(--text-2)}
+.skeleton .card-cover,.skeleton .album-cover,.sk-line{
+  background:linear-gradient(110deg,rgba(255,255,255,.06) 30%,rgba(255,255,255,.18) 50%,rgba(255,255,255,.06) 70%);
+  background-size:200% 100%}
+.seek-bubble{background:rgba(240,196,117,.95);color:#231708}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .cat,.card,.tile,.mine-card,.bottom-nav,.mini-player{background:rgba(24,32,54,.96)}
+}
