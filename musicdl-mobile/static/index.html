@@ -12,7 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
-<link rel="stylesheet" href="/static/style.css?v=15">
+<link rel="stylesheet" href="/static/style.css?v=16">
 </head>
 <body>
 <div class="bg" aria-hidden="true"></div>
@@ -51,6 +51,14 @@
     <div class="chips" id="chips" role="group" aria-label="音乐源"></div>
     <p class="search-status" id="searchStatus" aria-live="polite"></p>
   </div>
+  <nav class="search-tabs" id="searchTabs" aria-label="搜索分类">
+    <button type="button" data-tab="songs" class="on">歌曲</button>
+    <button type="button" data-tab="artists">歌手</button>
+    <button type="button" data-tab="albums">专辑</button>
+    <button type="button" data-tab="playlists">歌单</button>
+  </nav>
+  <div id="searchDiscover"></div>
+  <div id="searchGroups"></div>
   </div>
 
   <main class="results-wrap" id="resultsWrap">
@@ -86,11 +94,21 @@
         <div class="avatar" aria-hidden="true">♪</div>
         <div class="profile-text"><h2>我的声轨</h2><p id="mineSummary">收藏与播放记录保存在本机</p></div>
       </div>
-      <h2 class="section-title">最近播放</h2>
-      <ul class="results" id="historyList"></ul>
+      <div class="mine-head"><h2 class="section-title">最近播放</h2><button class="section-more" id="clearHistoryBtn" type="button">清空</button></div>
+      <div id="historyGroups"></div>
+      <ul class="results" id="historyList" hidden></ul>
       <p class="mine-empty" id="historyEmpty">还没有播放记录，听一首歌就会出现在这里。</p>
+      <div class="mine-head"><h2 class="section-title">我的歌单</h2><button class="section-more" id="newPlaylistBtn" type="button">+ 新建歌单</button></div>
+      <div id="myPlaylists"></div>
       <h2 class="section-title">我的收藏</h2>
-      <ul class="results" id="favList"></ul>
+      <nav class="search-tabs fav-tabs" id="favTabs" aria-label="收藏分类">
+        <button type="button" data-ftab="songs" class="on">歌曲</button>
+        <button type="button" data-ftab="playlists">歌单</button>
+        <button type="button" data-ftab="albums">专辑</button>
+        <button type="button" data-ftab="artists">歌手</button>
+      </nav>
+      <div id="favGroups"></div>
+      <ul class="results" id="favList" hidden></ul>
       <p class="mine-empty" id="favEmpty">点歌曲卡片上的爱心即可收藏。</p>
       <h2 class="section-title">我的下载</h2>
       <button class="mine-card mine-row" id="mineDlBtn" type="button">
@@ -248,8 +266,30 @@
   </ul>
 </section>
 
+<section class="detail-page" id="detailPage" aria-hidden="true" aria-label="详情页">
+  <div class="detail-inner">
+    <div class="detail-head">
+      <button class="icon-btn" id="detailBack" type="button" aria-label="返回">‹</button>
+      <h2 id="detailTitle">详情</h2><span class="detail-head-sp"></span>
+    </div>
+    <div class="detail-body" id="detailBody"></div>
+  </div>
+</section>
+<div class="sheet-backdrop" id="actionBackdrop" hidden></div>
+<section class="action-sheet" id="actionSheet" aria-hidden="true" aria-label="操作菜单">
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <h3 id="actionTitle"></h3>
+  <div id="actionList"></div>
+  <button class="action-cancel" id="actionCancel" type="button">取消</button>
+</section>
+<section class="action-sheet queue-sheet" id="queueSheet" aria-hidden="true" aria-label="播放队列">
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <div class="queue-head"><h3>播放队列</h3><button class="section-more" id="queueClear" type="button">清空队列</button></div>
+  <ul class="queue-list" id="queueList"></ul>
+  <button class="action-cancel" id="queueClose" type="button">关闭</button>
+</section>
 <audio id="audio" preload="metadata"></audio>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="/static/app.js?v=15"></script>
+<script src="/static/app.js?v=16"></script>
 </body>
 </html>
