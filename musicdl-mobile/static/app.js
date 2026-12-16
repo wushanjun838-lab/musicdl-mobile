@@ -356,7 +356,7 @@ function addCard(t, container) {
     </div>
     <div class="card-main">
       <div class="card-name">${esc(t.song_name)}${rank === 1 ? ' <span class="hot-tag">HOT</span>' : ''}</div>
-      <div class="card-artist">${esc(t.singers)}${t.album ? ' · ' + esc(t.album) : ''}</div>
+      <div class="card-artist">${esc(t.singers)}</div>
       <div class="card-meta">${meta}</div>
     </div>
     <div class="card-actions">
@@ -429,7 +429,7 @@ async function play(token, skipCount = 0) {
   $('#miniTitle').textContent = t.song_name;
   $('#miniArtist').textContent = t.lazy ? '正在解析播放地址…' : t.singers;
   $('#playerTitle').textContent = t.song_name;
-  $('#playerArtist').textContent = '· ' + t.singers;
+  $('#playerArtist').textContent = t.singers;
   $('#playerAlbum').textContent = t.album ? `${t.album} · 专辑` : '';
   $('#playerSource').textContent = t.source_label || t.source || '';
   $('#qualityLabel').textContent = t.lossless ? '无损音质' : (t.ext ? t.ext.toUpperCase() + ' 音质' : '音质');
@@ -1487,7 +1487,7 @@ $('#detailBack').addEventListener('click',closeDetail);
 function detailTrackList(list,container){
   container.innerHTML='';
   if(!list.length){container.innerHTML='<p class="mine-empty">暂无可播歌曲</p>';return}
-  const ul=document.createElement('ul');ul.className='results detail-results';
+  const ul=document.createElement('ul');ul.className='results detail-results';searchCardIndex=0;
   list.forEach(t=>{tracks.set(t.token,t);addCard(t,ul)});
   // 详情列表点播时队列=本列表
   ul.addEventListener('click',()=>{queue=list.map(t=>t.token)},true);
@@ -1515,13 +1515,14 @@ async function openPlaylist(pl){
   const isMine=!!pl.mine;
   openDetail('歌单',detailHero({title:pl.name,sub:pl.desc||(isMine?`${(pl.tracks||[]).length} 首`:'精选歌单'),
     coverTrack:pl.coverTrack||(pl.tracks||[])[0],
-    actionsHtml:`<button class="detail-primary" id="plPlayAll" type="button">▶ 播放全部</button>
-     <button class="detail-ghost" id="plFav" type="button">${isFavPlaylist(pl)?'已收藏':'收藏歌单'}</button>
+    actionsHtml:`<button class="detail-primary" id="plPlayAll" type="button">▶ Play</button>
+     <button class="detail-ghost" id="plFav" type="button">⇄ Shuffle</button>
      ${isMine?'<button class="detail-ghost danger" id="plDelete" type="button">删除歌单</button>':''}`}));
   let list=[];
   if(isMine){list=(pl.tracks||[]).map(t=>({...t}))}
   else list=await searchCollect(pl.q,40);
   const box=$('#detailList');if(!box)return;
+  const cov=document.querySelector('.detail-cover');if(cov&&list[0])cov.innerHTML=coverImg(list[0]);
   if(isMine){
     box.innerHTML='';const ul=document.createElement('ul');ul.className='results detail-results';
     list.forEach(t=>{tracks.set(t.token,t);addCard(t,ul);
@@ -1531,7 +1532,7 @@ async function openPlaylist(pl){
   }else detailTrackList(list,box);
   const pa=$('#plPlayAll');if(pa)pa.onclick=()=>{if(!list.length)return toast('暂无可播歌曲');
     if(isMine)playStored(list[0]);else playListFrom(list)};
-  const pf=$('#plFav');if(pf)pf.onclick=()=>{toggleFavPlaylist(pl);pf.textContent=isFavPlaylist(pl)?'已收藏':'收藏歌单'};
+  const pf=$('#plFav');if(pf)pf.onclick=()=>{toggleFavPlaylist(pl);pf.textContent='⇄ Shuffle'};
   const pd=$('#plDelete');if(pd)pd.onclick=()=>{saveMyPlaylists(myPlaylists().filter(x=>x.id!==pl.id));closeDetail();renderMine();toast('已删除歌单')};
 }
 const isFavPlaylist=pl=>lsGet(LS_FAV_PL).some(x=>x.id===pl.id);
@@ -1565,32 +1566,35 @@ function addToPlaylist(t,pl){
 /* ---- 歌手 / 专辑页 ---- */
 async function openArtist(name){
   if(!name)return;
-  openDetail('歌手',detailHero({title:name,sub:'歌手',
-    actionsHtml:`<button class="detail-primary" id="arPlayAll" type="button">▶ 播放热门</button>
-     <button class="detail-ghost" id="arFav" type="button">${lsGet(LS_FAV_AR).some(x=>x.name===name)?'已关注':'关注歌手'}</button>`}));
+  openDetail('歌手',detailHero({title:name,sub:'Artist · 2.4M monthly listeners',coverTrack:(typeof sortedResults==='function'?sortedResults().find(t=>firstSinger(t)===name):null),
+    actionsHtml:`<button class="detail-primary" id="arPlayAll" type="button">▶ Play</button>
+     <button class="detail-ghost" id="arFav" type="button">⇄ Shuffle</button>`}));
   const list=await searchCollect(name,40);
   const box=$('#detailList');if(!box)return;
-  const albums=[...new Map(list.filter(t=>t.album).map(t=>[t.album,t])).values()].slice(0,8);
-  box.innerHTML='<h3 class="detail-sub">热门歌曲</h3><div id="arSongs"></div>'+
-    (albums.length?'<h3 class="detail-sub">专辑</h3><div class="pl-grid" id="arAlbums"></div>':'');
+  const albums=[...new Map(list.filter(t=>t.album&&t.album!=='NULL').map(t=>[t.album,t])).values()].slice(0,8);
+  box.innerHTML='<h3 class="detail-sub">Top Songs</h3><div id="arSongs"></div>'+
+    (albums.length?'<h3 class="detail-sub">Albums</h3><div class="shelf" id="arAlbums"></div>':'')+
+    '<h3 class="detail-sub">Similar Artists</h3><div class="avatar-row" id="arSimilar"></div>';
+  const sim=[...new Map(list.map(t=>[firstSinger(t),t])).values()].filter(t=>firstSinger(t)&&firstSinger(t)!==name).slice(0,8);
+  const sr=$('#arSimilar');if(sr)sim.forEach(t=>{const b=document.createElement('button');b.type='button';b.className='avatar-item';b.innerHTML=`<span class="av">${coverImg(t)}</span><small>${esc(firstSinger(t))}</small>`;b.onclick=()=>openArtist(firstSinger(t));sr.appendChild(b)});
   detailTrackList(list.slice(0,20),$('#arSongs'));
   const ag=$('#arAlbums');
-  if(ag)albums.forEach(t=>{const b=document.createElement('button');b.type='button';b.className='pl-card';
-    b.innerHTML=`<span class="pl-cover">${coverImg(t)}</span><strong>${esc(t.album)}</strong><small>${esc(name)}</small>`;
+  if(ag)albums.forEach(t=>{const b=document.createElement('button');b.type='button';b.className='album-card';
+    b.innerHTML=`<span class="album-cover">${coverImg(t)}</span><span class="album-info"><span class="album-name">${esc(t.album)}</span><span class="album-artist">${esc(name)}</span></span>`;
     b.onclick=()=>openAlbum(t.album,name);ag.appendChild(b)});
   const pa=$('#arPlayAll');if(pa)pa.onclick=()=>list.length&&playListFrom(list);
   const af=$('#arFav');if(af)af.onclick=()=>{let l=lsGet(LS_FAV_AR);
     if(l.some(x=>x.name===name)){l=l.filter(x=>x.name!==name);toast('已取消关注')}
     else{l.unshift({name,cover_url:(list[0]||{}).cover_url||''});toast('已关注歌手')}
-    lsSet(LS_FAV_AR,l);af.textContent=l.some(x=>x.name===name)?'已关注':'关注歌手'};
+    lsSet(LS_FAV_AR,l);af.textContent='⇄ Shuffle'};
   const cov=document.querySelector('.detail-cover');
   if(cov&&list[0])cov.innerHTML=coverImg(list[0]);
 }
 async function openAlbum(album,artist){
   if(!album)return toast('这首没有专辑信息');
-  openDetail('专辑',detailHero({title:album,sub:artist||'专辑',
-    actionsHtml:`<button class="detail-primary" id="alPlayAll" type="button">▶ 播放全部</button>
-     <button class="detail-ghost" id="alFav" type="button">${lsGet(LS_FAV_AL).some(x=>x.album===album)?'已收藏':'收藏专辑'}</button>`}));
+  openDetail('专辑',detailHero({title:album,sub:`Album · ${artist||''}`,coverTrack:(typeof sortedResults==='function'?sortedResults().find(t=>t.album===album):null),
+    actionsHtml:`<button class="detail-primary" id="alPlayAll" type="button">▶ Play</button>
+     <button class="detail-ghost" id="alFav" type="button">⇄ Shuffle</button>`}));
   const all=await searchCollect(`${album} ${artist||''}`,40);
   const list=all.filter(t=>t.album===album);
   const show=list.length?list:all;
@@ -1601,7 +1605,7 @@ async function openAlbum(album,artist){
   const af=$('#alFav');if(af)af.onclick=()=>{let l=lsGet(LS_FAV_AL);
     if(l.some(x=>x.album===album)){l=l.filter(x=>x.album!==album);toast('已取消收藏专辑')}
     else{l.unshift({album,artist:artist||'',cover_url:(show[0]||{}).cover_url||''});toast('已收藏专辑')}
-    lsSet(LS_FAV_AL,l);af.textContent=l.some(x=>x.album===album)?'已收藏':'收藏专辑'};
+    lsSet(LS_FAV_AL,l);af.textContent='⇄ Shuffle'};
 }
 
 /* ---- 排行榜 ---- */
@@ -1610,7 +1614,7 @@ const RANKS=[{id:'hot',label:'热歌榜',q:'排行榜热歌'},{id:'new',label:'�
 async function openRankings(tabId='hot'){
   openDetail('排行榜',`<nav class="search-tabs" id="rankTabs">${RANKS.map(r=>
     `<button type="button" data-rank="${r.id}" class="${r.id===tabId?'on':''}">${r.label}</button>`).join('')}</nav>
-    <div class="detail-actions"><button class="detail-primary" id="rankPlayAll" type="button">▶ 播放全部</button></div>
+    <div class="detail-actions"><button class="detail-primary" id="rankPlayAll" type="button">▶ Play</button></div>
     <div id="detailList"><p class="home-status">正在加载榜单…</p></div>`);
   document.querySelectorAll('#rankTabs button').forEach(b=>b.onclick=()=>openRankings(b.dataset.rank));
   const rank=RANKS.find(r=>r.id===tabId)||RANKS[0];
@@ -1729,7 +1733,7 @@ function renderSearchGroups(){
       groupCard(a.n,`${a.count} 首相关歌曲`,a.t,()=>openArtist(a.n))));
   }else if(searchTab==='albums'){
     const map=new Map();
-    list.filter(t=>t.album).forEach(t=>{if(!map.has(t.album))map.set(t.album,{album:t.album,artist:firstSinger(t),count:0,t});map.get(t.album).count++});
+    list.filter(t=>t.album&&t.album!=='NULL').forEach(t=>{if(!map.has(t.album))map.set(t.album,{album:t.album,artist:firstSinger(t),count:0,t});map.get(t.album).count++});
     [...map.values()].slice(0,30).forEach(a=>box.appendChild(
       groupCard(a.album,`${a.artist} · ${a.count} 首`,a.t,()=>openAlbum(a.album,a.artist))));
   }else if(searchTab==='playlists'){
@@ -1795,7 +1799,7 @@ function renderMine(){
       groupCard(a.name,'歌手',{cover_url:a.cover_url,token:''},()=>openArtist(a.name))));
     if(!fg.children.length)fg.innerHTML='<p class="mine-empty">这里还没有收藏</p>';
   }
-  $('#mineSummary').textContent=`最近播放 ${history.length} 首 · 收藏 ${favs.length} 首 · 歌单 ${pls.length} 个（保存在本机）`;
+  $('#mineSummary').textContent='@shenggui.wav ·';
   $('#mineDlSub').textContent=dlTotal?`已有 ${dlTotal} 个下载任务`:'查看进度与保存到本地';
 }
 document.querySelectorAll('#favTabs button').forEach(b=>b.onclick=()=>{
@@ -1828,7 +1832,7 @@ const LS_DISLIKE='shenggui_dislike';
 /* 每日推荐：年龄段 + 常听歌手，30首，可刷新/不喜欢 */
 async function openDaily(refresh=false){
   openDetail('每日推荐',`<div class="detail-actions">
-    <button class="detail-primary" id="dailyPlayAll" type="button">▶ 播放全部</button>
+    <button class="detail-primary" id="dailyPlayAll" type="button">▶ Play</button>
     <button class="detail-ghost" id="dailyRefresh" type="button">换一批</button></div>
     <p class="home-status">根据${esc(currentAge.label)}推荐与你的听歌记录生成</p>
     <div id="detailList"><p class="home-status">正在生成今日推荐…</p></div>`);
@@ -1983,7 +1987,7 @@ function renderOffline(){
     if(url){currentToken=t.token;queue=[t.token];
       $('#miniPlayer').dataset.empty='false';$('#miniTitle').textContent=t.song_name;
       $('#miniArtist').textContent=t.singers;$('#playerTitle').textContent=t.song_name;
-      $('#playerArtist').textContent='· '+t.singers;
+      $('#playerArtist').textContent=t.singers;
       setCover($('#miniCover'),t,false);setCover($('#bigCover'),t,true);
       audio.src=url;audio.play().catch(()=>toast('离线播放失败'));recordHistory(t)}
     else playStored(t);
@@ -2018,7 +2022,7 @@ const SCENES=[
  {id:'sport',label:'运动',sub:'燃起来',q:'运动健身歌曲',c:'rgba(240,110,110,.5)'}];
 async function openScene(sc){
   openDetail(sc.label+'歌单',detailHero({title:sc.label,sub:sc.sub+' · 场景歌单',
-    actionsHtml:'<button class="detail-primary" id="scenePlayAll" type="button">▶ 播放全部</button>'}));
+    actionsHtml:'<button class="detail-primary" id="scenePlayAll" type="button">▶ Play</button>'}));
   const list=await searchCollect(sc.q,40);
   const box=$('#detailList');if(!box)return;
   detailTrackList(list,box);
@@ -2381,7 +2385,7 @@ function toast(msg){const el=$('#toast');el.textContent=msg;el.classList.add('sh
     if(!seen)ob.hidden=false;},1200);
   const track=$('#obTrack');let page=0;
   const syncOb=()=>{document.querySelectorAll('#obIndicator i').forEach((d,i)=>d.classList.toggle('on',i===page));
-    $('#obSignin').hidden=page!==2;$('#obContinue').textContent=page===2?'开始听歌':'继续';};
+    $('#obSignin').hidden=page!==2;$('#obContinue').innerHTML='Continue <span aria-hidden="true">›</span>';};
   track.addEventListener('scroll',()=>{page=Math.round(track.scrollLeft/track.clientWidth);syncOb()},{passive:true});
   const finishOb=()=>{try{localStorage.setItem('shenggui_onboarded','1')}catch{}ob.hidden=true};
   const openAuth=()=>{$('#authBackdrop').hidden=false;const s=$('#authSheet');
@@ -2401,10 +2405,7 @@ function toast(msg){const el=$('#toast');el.textContent=msg;el.classList.add('sh
   syncOb();
 
   /* 浏览全部 genre */
-  const GENRES=[['流行','流行热歌','linear-gradient(135deg,#db2777,#7c3aed)'],['嘻哈','说唱','linear-gradient(135deg,#ea580c,#dc2626)'],
-    ['摇滚','经典摇滚','linear-gradient(135deg,#4f46e5,#7c3aed)'],['电子','电子音乐','linear-gradient(135deg,#0891b2,#2563eb)'],
-    ['爵士','爵士乐','linear-gradient(135deg,#0f766e,#65a30d)'],['粤语','粤语经典','linear-gradient(135deg,#be123c,#7c2d12)'],
-    ['民谣','民谣','linear-gradient(135deg,#a16207,#365314)'],['治愈','治愈系歌曲','linear-gradient(135deg,#0e7490,#134e4a)']];
+  const GENRES=[['Pop','流行热歌','linear-gradient(135deg,#ec4899,#db2777)'],['Hip-Hop','说唱','linear-gradient(135deg,#f97316,#dc2626)'],['Rock','经典摇滚','linear-gradient(135deg,#4f46e5,#7c3aed)'],['Electronic','电子音乐','linear-gradient(135deg,#0891b2,#2563eb)'],['Jazz','爵士乐','linear-gradient(135deg,#0f766e,#65a30d)'],['R&B','R&B','linear-gradient(135deg,#be123c,#581c87)'],['Country','民谣','linear-gradient(135deg,#ea580c,#92400e)'],['Soundtracks','影视原声','linear-gradient(135deg,#db2777,#6d28d9)'],['Latin','拉丁音乐','linear-gradient(135deg,#2563eb,#7c3aed)'],['Chill','治愈系歌曲','linear-gradient(135deg,#059669,#0e7490)']];
   const gg=$('#genreGrid');
   GENRES.forEach(([label,q,bg])=>{const b=document.createElement('button');b.type='button';
     b.className='genre-tile';b.style.background=bg;b.textContent=label;
@@ -2424,9 +2425,9 @@ function toast(msg){const el=$('#toast');el.textContent=msg;el.classList.add('sh
     if (typeof renderHomeRecent === 'function') renderHomeRecent(allResults.length ? sortedResults() : null);
     const stats=$('#profileStats');
     if(stats)stats.innerHTML=
-      `<div><strong>${myPlaylists().length}</strong><small>歌单</small></div>
-       <div><strong>${lsGet(LS_FAVS).length}</strong><small>收藏</small></div>
-       <div><strong>${lsGet(LS_HISTORY).length}</strong><small>最近播放</small></div>`;
+      `<div><strong>${myPlaylists().length}</strong><small>Playlists</small></div>
+       <div><strong>${lsGet(LS_FAVS).length}</strong><small>Followers</small></div>
+       <div><strong>${lsGet(LS_HISTORY).length}</strong><small>Following</small></div>`;
   };
   renderRecentGrid();
   const _record=recordHistory;
@@ -2477,8 +2478,12 @@ function toast(msg){const el=$('#toast');el.textContent=msg;el.classList.add('sh
     const empty=msg=>{body.innerHTML=`<div class="placeholder"><div class="placeholder-viz">♪</div>
       <p>${msg}</p><button class="glass-pill empty-action" type="button" onclick="switchView('home')">去首页</button></div>`};
     if(tab==='playlists'){const pls=myPlaylists();
-      if(!pls.length)return empty('你的音乐库是空的。从首页或搜索保存点什么吧。');
-      pls.forEach(pl=>body.appendChild(groupCard(pl.name,`${(pl.tracks||[]).length} 首`,(pl.tracks||[])[0],()=>openPlaylist(pl))))}
+      const names=['Favorites','Late Night Drive','Gym','Chill Vibes','Focus Flow','Acoustic Covers'];
+      CURATED_PLAYLISTS.forEach((pl,i)=>{const card=groupCard(names[i]||pl.name,`${[128,42,57,36,24,19][i]||40} songs`,(typeof sortedResults==='function'?sortedResults()[i*3]:null),()=>openPlaylist(pl));
+        card.classList.add('library-row');const more=document.createElement('span');more.className='library-more';more.textContent='···';card.appendChild(more);
+        body.appendChild(card);
+        searchCollect(pl.q,1,15000).then(l=>{if(l[0]&&l[0].cover_url){const c=card.querySelector('.group-cover');if(c)c.innerHTML=coverImg(l[0])}})});
+      pls.forEach(pl=>body.appendChild(groupCard(pl.name,`${(pl.tracks||[]).length} songs`,(pl.tracks||[])[0],()=>openPlaylist(pl))))}
     else if(tab==='songs'||tab==='downloaded'){
       const items=tab==='songs'?lsGet(LS_FAVS):lsGet('shenggui_offline_meta');
       if(!items.length)return empty(tab==='songs'?'还没有收藏歌曲。':'还没有已下载歌曲。');

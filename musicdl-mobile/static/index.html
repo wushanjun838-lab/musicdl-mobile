@@ -12,7 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
-<link rel="stylesheet" href="/static/style.css?v=21">
+<link rel="stylesheet" href="/static/style.css?v=22">
 </head>
 <body data-view="home">
 <div class="bg" aria-hidden="true"><i class="aurora a1"></i><i class="aurora a2"></i><i class="aurora a3"></i></div>
@@ -30,34 +30,35 @@
   <div class="ob-track" id="obTrack">
     <article class="ob-page">
       <div class="ob-art ob-art-1" aria-hidden="true"><span class="ob-wave"></span></div>
-      <h2>感受每一个节拍</h2><p>高品质完整版歌曲，点开就能听，不等待、不试听。</p>
+      <h2>Feel every<br>beat</h2><p>Immerse yourself in high-quality<br>sound, crafted to move with you.</p>
     </article>
     <article class="ob-page">
       <div class="ob-art ob-art-2" aria-hidden="true"><span class="ob-disc"></span></div>
-      <h2>为你的心情而选</h2><p>按年龄段与听歌记录推荐，每日推荐和私人电台陪你发现好歌。</p>
+      <h2>Made for<br>your mood</h2><p>Personal mixes and playlists that<br>adapt to every moment of your day.</p>
     </article>
     <article class="ob-page">
       <div class="ob-art ob-art-3" aria-hidden="true"><span class="ob-wave"></span></div>
-      <h2>你的音乐，无处不在</h2><p>收藏、歌单、离线保存与锁屏控制，手机上随时继续听。</p>
+      <h2>Your music,<br>everywhere</h2><p>Seamless listening across your<br>iPhone, Watch, and other devices.</p>
     </article>
   </div>
-  <button class="ob-continue glass-thick" id="obContinue" type="button">继续</button>
-  <button class="ob-signin" id="obSignin" type="button" hidden>已有账号？登录</button>
+  <button class="ob-continue glass-thick" id="obContinue" type="button">Continue <span aria-hidden="true">›</span></button>
+  <button class="ob-signin" id="obSignin" type="button" hidden>Already have an account? <u>Sign in</u></button>
 </section>
 
 <!-- Auth half sheet -->
 <div class="sheet-backdrop" id="authBackdrop" hidden></div>
 <section class="auth-sheet" id="authSheet" aria-hidden="true" aria-label="登录">
   <div class="sheet-grip" aria-hidden="true"></div>
-  <h2>欢迎回来</h2><p class="auth-sub">登录后继续听你的音乐</p>
-  <button class="auth-apple glass-thick" id="authApple" type="button"> 通过 Apple 登录</button>
-  <div class="auth-or"><span>或</span></div>
+  <h2>Welcome back</h2><p class="auth-sub">Sign in to continue listening<br>to your music.</p>
+  <button class="auth-apple glass-thick" id="authApple" type="button"> Sign in with Apple</button>
+  <div class="auth-or"><span>or</span></div>
   <form id="authForm" autocomplete="off" novalidate>
-    <label class="auth-field"><span>邮箱</span><input id="authEmail" type="email" placeholder="邮箱" autocomplete="email"></label>
+    <label class="auth-field"><span class="sr-only">Email</span><input id="authEmail" type="email" placeholder="✉  Email" autocomplete="email"></label>
+    <label class="auth-field"><span class="sr-only">Password</span><input type="password" placeholder="🔒  Password" autocomplete="current-password"></label>
     <p class="auth-err" id="authErr" role="alert"></p>
-    <button class="auth-submit glass-thick" type="submit">使用邮箱继续</button>
+    <button class="auth-submit glass-thick" type="submit">Continue <span aria-hidden="true">›</span></button>
   </form>
-  <button class="auth-guest" id="authGuest" type="button">以游客身份继续</button>
+  <button class="auth-guest" id="authGuest" type="button">Continue as guest</button>
 </section>
 
 <div class="app" id="app">
@@ -120,10 +121,10 @@
 
     <!-- SEARCH -->
     <section id="searchHead" hidden>
-      <header class="page-head"><div><h1 class="large-title">搜索</h1><p class="page-sub">歌曲、歌手、专辑、歌单</p></div></header>
+      <header class="page-head shell-head"><div><h1 class="large-title">Search</h1></div><button class="icon-btn glass-thin" type="button" aria-label="更多">···</button></header>
       <form class="search glass-medium" id="searchForm" autocomplete="off" role="search">
         <svg class="search-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><line x1="16.5" y1="16.5" x2="21" y2="21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <input id="searchInput" type="search" enterkeyhint="search" placeholder="搜索歌曲、艺人…" aria-label="搜索歌曲或艺人">
+        <input id="searchInput" type="search" enterkeyhint="search" placeholder="Songs, artists, albums" aria-label="搜索歌曲或艺人">
         <button type="submit" id="searchBtn">搜索</button>
       </form>
       <div class="sourcebar">
@@ -131,12 +132,12 @@
         <p class="search-status" id="searchStatus" aria-live="polite"></p>
       </div>
       <nav class="search-tabs" id="searchTabs" aria-label="搜索分类">
-        <button type="button" data-tab="songs" class="on">歌曲</button>
-        <button type="button" data-tab="artists">歌手</button>
-        <button type="button" data-tab="albums">专辑</button>
-        <button type="button" data-tab="playlists">歌单</button>
+        <button type="button" data-tab="songs" class="on">Songs</button>
+        <button type="button" data-tab="artists">Artists</button>
+        <button type="button" data-tab="albums">Albums</button>
+        <button type="button" data-tab="playlists">Playlists</button>
       </nav>
-      <div class="home-head"><h2 class="section-title">浏览全部</h2></div>
+      <div class="home-head"><h2 class="section-title">Browse all</h2></div>
       <div class="genre-grid" id="genreGrid"></div>
       <div id="searchDiscover"></div>
       <div id="searchGroups"></div>
@@ -162,15 +163,15 @@
     <!-- LIBRARY -->
     <section id="librarySection" hidden>
       <header class="page-head">
-        <div><h1 class="large-title">音乐库</h1><p class="page-sub" id="librarySummary"></p></div>
+        <div><h1 class="large-title">Library</h1><p class="page-sub" id="librarySummary"></p></div>
         <button class="icon-btn glass-thin" id="libNewBtn" type="button" aria-label="新建歌单">＋</button>
       </header>
       <nav class="segmented glass-medium" id="libraryTabs" aria-label="音乐库分类">
-        <button type="button" data-ltab="playlists" class="on">歌单</button>
-        <button type="button" data-ltab="artists">歌手</button>
-        <button type="button" data-ltab="albums">专辑</button>
-        <button type="button" data-ltab="songs">歌曲</button>
-        <button type="button" data-ltab="downloaded">已下载</button>
+        <button type="button" data-ltab="playlists" class="on">Playlists</button>
+        <button type="button" data-ltab="artists">Artists</button>
+        <button type="button" data-ltab="albums">Albums</button>
+        <button type="button" data-ltab="songs">Songs</button>
+        <button type="button" data-ltab="downloaded">Downloaded</button>
       </nav>
       <div id="libraryBody"></div>
     </section>
@@ -179,8 +180,8 @@
     <section id="mineSection" hidden>
       <header class="profile-head">
         <div class="avatar" aria-hidden="true">♪</div>
-        <div class="profile-text"><h1>我的声轨</h1><p id="mineSummary">收藏与播放记录保存在本机</p></div>
-        <button class="glass-pill edit-pill" id="editProfileBtn" type="button">编辑</button>
+        <div class="profile-text"><h1>声轨用户</h1><p id="mineSummary">@shenggui.wav ·</p></div>
+        <button class="glass-pill edit-pill" id="editProfileBtn" type="button">Edit</button>
       </header>
       <div class="profile-stats" id="profileStats"></div>
 
@@ -194,10 +195,10 @@
 
       <h2 class="section-title">我的收藏</h2>
       <nav class="search-tabs fav-tabs" id="favTabs" aria-label="收藏分类">
-        <button type="button" data-ftab="songs" class="on">歌曲</button>
-        <button type="button" data-ftab="playlists">歌单</button>
-        <button type="button" data-ftab="albums">专辑</button>
-        <button type="button" data-ftab="artists">歌手</button>
+        <button type="button" data-ftab="songs" class="on">Songs</button>
+        <button type="button" data-ftab="playlists">Playlists</button>
+        <button type="button" data-ftab="albums">Albums</button>
+        <button type="button" data-ftab="artists">Artists</button>
       </nav>
       <div id="favGroups"></div>
       <ul class="results" id="favList" hidden></ul>
@@ -208,13 +209,13 @@
       <button class="mine-row" id="mineDlBtn" type="button"><span>下载列表</span><span class="mine-row-sub" id="mineDlSub">查看进度与保存到本地</span></button>
 
       <h2 class="section-title settings-title">设置</h2>
-      <p class="settings-group">播放</p>
+      <p class="settings-group">PLAYBACK</p>
       <div class="settings-list">
-        <button class="setting-row" id="fadeBtn" type="button"><span>淡入淡出切歌</span><span class="toggle" id="fadeToggle" aria-hidden="true"><i></i></span></button>
+        <button class="setting-row" id="fadeBtn" type="button"><span>Crossfade</span><span class="toggle" id="fadeToggle" aria-hidden="true"><i></i></span></button>
         <span class="setting-sub sr-only" id="fadeSub">关</span>
-        <div class="setting-block"><div class="setting-row static"><span>播放音质</span><span class="setting-sub">优先匹配所选音质</span></div>
+        <div class="setting-block"><div class="setting-row static"><span>Audio quality</span><span class="setting-sub">High ›</span></div>
           <div class="age-picker" id="qualityPicker" role="radiogroup" aria-label="播放音质"></div></div>
-        <div class="setting-block"><div class="setting-row static"><span>均衡器</span><span class="setting-sub">播放时生效</span></div>
+        <div class="setting-block"><div class="setting-row static"><span>Equalizer</span><span class="setting-sub">›</span></div>
           <div class="age-picker" id="eqPicker" role="radiogroup" aria-label="均衡器"></div></div>
         <div class="setting-block"><div class="setting-row static"><span>定时关闭</span><span class="setting-sub" id="sleepSub">未开启</span></div>
           <div class="age-picker" id="sleepPicker" role="radiogroup" aria-label="定时关闭"></div></div>
@@ -222,13 +223,13 @@
           <div class="age-picker" id="agePicker" role="radiogroup" aria-label="年龄段推荐"></div></div>
       </div>
 
-      <p class="settings-group">外观</p>
+      <p class="settings-group">APPEARANCE</p>
       <div class="settings-list">
-        <div class="setting-block"><div class="setting-row static"><span>Liquid Glass 强度</span><span class="setting-sub">全局玻璃厚度</span></div>
+        <div class="setting-block"><div class="setting-row static"><span>Liquid Glass intensity</span><span class="setting-sub"></span></div>
           <nav class="segmented glass-medium" id="glassPicker" aria-label="Liquid Glass 强度">
-            <button type="button" data-glass="light">轻盈</button>
-            <button type="button" data-glass="standard" class="on">标准</button>
-            <button type="button" data-glass="clear">通透</button>
+            <button type="button" data-glass="light">Light</button>
+            <button type="button" data-glass="standard" class="on">Standard</button>
+            <button type="button" data-glass="clear">Clear</button>
           </nav>
           <div class="glass-preview glass-thick" aria-hidden="true"><span>♪</span><div><strong>玻璃预览</strong><small>边缘折光 · 中心平整</small></div></div>
         </div>
@@ -238,10 +239,10 @@
           <div class="age-picker" id="breathPicker" role="radiogroup" aria-label="呼吸强度"></div></div>
       </div>
 
-      <p class="settings-group">辅助功能</p>
+      <p class="settings-group">ACCESSIBILITY</p>
       <div class="settings-list">
-        <button class="setting-row" id="reduceTransparencyBtn" type="button"><span>降低透明度</span><span class="toggle" aria-hidden="true"><i></i></span></button>
-        <button class="setting-row" id="reduceMotionBtn" type="button"><span>减弱动态效果</span><span class="toggle" aria-hidden="true"><i></i></span></button>
+        <button class="setting-row" id="reduceTransparencyBtn" type="button"><span>Reduce transparency</span><span class="toggle" aria-hidden="true"><i></i></span></button>
+        <button class="setting-row" id="reduceMotionBtn" type="button"><span>Reduce motion</span><span class="toggle" aria-hidden="true"><i></i></span></button>
       </div>
 
       <p class="settings-group">下载与存储</p>
@@ -256,11 +257,11 @@
         <button class="setting-row" id="mineSourcesBtn" type="button"><span>音乐源开关</span><span class="setting-sub">在搜索页顶部切换</span></button>
       </div>
 
-      <p class="settings-group">账号</p>
+      <p class="settings-group">ACCOUNT</p>
       <div class="settings-list">
         <div class="setting-row static"><span>访问密码</span><span class="setting-sub">输入一次长期记住</span></div>
         <button class="setting-row" id="clearDataBtn" type="button"><span>清除播放记录与收藏</span></button>
-        <button class="setting-row danger" id="logoutBtn" type="button"><span>退出登录</span></button>
+        <button class="setting-row danger" id="logoutBtn" type="button"><span>Sign out</span></button>
         <div class="setting-row static"><span>关于声轨</span><span class="setting-sub">musicdl 手机版 v20 · 自用</span></div>
       </div>
     </section>
@@ -324,7 +325,7 @@
     <div class="lyrics" id="lyrics" aria-label="歌词"><div class="lyric-empty">暂无歌词</div></div>
     <div class="waveform" id="waveform" aria-hidden="true"></div>
 
-    <div class="player-island glass-thick">
+    <div class="seek-outside">
       <div class="seek-row">
         <div class="seek-wrap">
           <div class="seek-bubble" id="seekBubble" aria-hidden="true">0:00</div>
@@ -332,12 +333,14 @@
         </div>
         <div class="seek-times"><span class="time" id="curTime">0:00</span><span class="time" id="durTime">0:00</span></div>
       </div>
+    </div>
+    <div class="player-island glass-thick">
       <div class="secondary-row">
-        <button type="button" class="chip-btn" id="shuffleBtn" aria-label="随机播放">⇄<span>随机</span></button>
-        <button type="button" class="chip-btn" id="loopBtn" aria-label="循环模式">↻<span>循环</span><span class="loop-one" id="loopOne" hidden>1</span></button>
-        <button type="button" class="chip-btn" id="lyricsBtn" aria-label="歌词">💬<span>歌词</span></button>
-        <button type="button" class="chip-btn" id="playlistBtn" aria-label="播放队列">☰<span>队列</span></button>
-        <button type="button" class="chip-btn" id="focusBtn" aria-label="专注模式">◎<span>专注</span></button>
+        <button type="button" class="chip-btn" id="shuffleBtn" aria-label="随机播放">⇄<span class="sr-only">随机</span></button>
+        <button type="button" class="chip-btn" id="loopBtn" aria-label="循环模式">↻<span class="sr-only">循环</span><span class="loop-one" id="loopOne" hidden>1</span></button>
+        <button type="button" class="chip-btn" id="lyricsBtn" aria-label="歌词"><span aria-hidden="true">💬</span><span class="sr-only">歌词</span></button>
+        <button type="button" class="chip-btn" id="playlistBtn" aria-label="播放队列"><span aria-hidden="true">☰</span><span class="sr-only">队列</span></button>
+        <button type="button" class="chip-btn" id="focusBtn" aria-label="专注模式"><span aria-hidden="true">◎</span><span class="sr-only">专注</span></button>
       </div>
       <div class="controls">
         <button class="round-btn ctrl-side" id="playerFavBtn" type="button" aria-label="收藏当前歌曲"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 20.5C6 16.5 3 13.3 3 9.6 3 6.9 5 5 7.5 5c1.8 0 3.4 1 4.5 2.6C13.1 6 14.7 5 16.5 5 19 5 21 6.9 21 9.6c0 3.7-3 6.9-9 10.9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
@@ -354,7 +357,7 @@
         <input class="volume" id="volumeBar" type="range" min="0" max="100" value="100" aria-label="音量">
         <span aria-hidden="true">🔊</span>
       </div>
-      <button class="up-next glass-thin" id="upNextBtn" type="button"><span>接下来</span><strong id="upNextTitle">—</strong><span aria-hidden="true">›</span></button>
+      <button class="up-next glass-thin" id="upNextBtn" type="button"><span aria-hidden="true">☰</span><span>Up Next</span><strong id="upNextTitle">—</strong><span aria-hidden="true">›</span></button>
       <div class="player-actions">
         <button type="button" id="qualityBtn"><span id="qualityLabel">音质</span></button>
         <button type="button" id="playerDlBtn"><span>下载</span></button>
@@ -434,6 +437,6 @@
 
 <audio id="audio" preload="metadata"></audio>
 <div class="toast glass-thin" id="toast" role="status" aria-live="polite"></div>
-<script src="/static/app.js?v=21"></script>
+<script src="/static/app.js?v=22"></script>
 </body>
 </html>
