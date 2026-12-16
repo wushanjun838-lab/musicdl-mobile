@@ -23,7 +23,7 @@
 ```
 musicdl-mobile/
 ├── app.py                  Flask 后端（接口契约与原 Web 版一致，另加 PWA 路由）
-├── requirements.txt        本项目最小依赖（flask / requests）
+├── requirements.txt        精简部署依赖（启用源所需，云端只装这一个文件）
 ├── Dockerfile / docker-compose.yml / DEPLOY.md   部署到局域网/云服务器的现成配置与说明
 ├── static/
 │   ├── index.html          手机优先界面结构
@@ -48,11 +48,8 @@ cd ~/workspace/projects/musicdl-mobile
 python3 -m venv .venv
 source .venv/bin/activate
 
-# 1) 本项目依赖
-pip install -r requirements.txt
-
-# 2) musicdl 本体依赖（真实搜索必需，较多，首次安装需要一些时间）
-pip install -r ../musicdl/requirements.txt
+# 精简部署依赖（只含启用源所需，不要装 ../musicdl/requirements.txt 全量大包）
+pip install --no-cache-dir -r requirements.txt
 
 # 3) 启动（默认监听 0.0.0.0:8765）
 python app.py
@@ -75,7 +72,7 @@ python app.py
 | `MUSICDL_SEARCH_SIZE` | `5` | 每个源尝试解析的歌曲数（越大越慢） |
 | `MUSICDL_SOURCE_TIMEOUT` | `25` | 单源搜索超时秒数 |
 | `MUSICDL_MOCK` | 关 | 设为 `1` 进入演示模式（本地示例曲目，仅供验证界面，见下） |
-| `MUSICDL_ACCESS_PASSWORD` | 空 | 设置后打开页面需先输密码（cookie 记住 30 天）；公网部署务必设置，局域网自用可不设 |
+| `MUSICDL_ACCESS_PASSWORD` | 空 | 设置后打开页面需先输密码（cookie 长期记住（10 年，浏览器实际上限约 400 天））；公网部署务必设置，局域网自用可不设 |
 
 ### 演示模式（无外网验证界面）
 

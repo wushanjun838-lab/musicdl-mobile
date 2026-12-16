@@ -41,7 +41,7 @@ Altare 有两种相关产品，别选错：
    在控制台 Apps → New app → GitHub repository，连接 GitHub 并选仓库后，
    把命令改成：
    - Install command：
-     `pip install -r musicdl-mobile/requirements.txt -r musicdl/requirements.txt`
+     `pip install --no-cache-dir -r musicdl-mobile/requirements.txt`（精简依赖，只装这一个文件；不要再装 musicdl/requirements.txt，含 av/nodejs-wheel 等大包会撑爆云端磁盘）
    - Start command：`python musicdl-mobile/app.py`
    - 环境变量：`HOST=0.0.0.0`、`MUSICDL_ACCESS_PASSWORD=<你自己的密码>`
      （`PORT` 由平台注入，后端会自动读；`MUSICDL_REPO` 不用设，
@@ -80,7 +80,7 @@ Always Free 资源池约 4 GB 内存 / 125% CPU / 15 GB 磁盘，跑本后端足
 ## 安全提醒（重要）
 
 后端内置可选访问密码：设置环境变量 `MUSICDL_ACCESS_PASSWORD=你自己的密码` 后，
-手机打开页面会先弹出密码框，输对才放行搜索/播放/下载（cookie 记住 30 天）。
+手机打开页面会先弹出密码框，输对才放行搜索/播放/下载（cookie 长期记住（10 年，浏览器实际上限约 400 天））。
 
 - 局域网自用可以不设；一旦映射到公网，务必设置这个密码
 - 原项目是 PolyForm 非商业许可，不要把地址公开成公共下载服务

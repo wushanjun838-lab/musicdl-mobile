@@ -86,31 +86,103 @@ RESULT_EXT_TO_MIME = {
 
 
 # ---------------------------------------------------------------------------
-# musicdl client manager (one MusicClient, lazily built, holds all sources)
+# musicdl client manager (per-source lazy build)
+#
+# 不走 musicdl.MusicClient：它会 import 全部几十个源（av / yt-dlp /
+# nodejs-wheel / pywidevine 等大依赖全被拉入，云端构建磁盘不够）。
+# 这里用 stub 包绕开 musicdl/modules/sources 的 __init__ 注册表，
+# 只 import 本项目启用的 6 个源模块；某个源缺依赖时只报该源错误，
+# 不影响其他源和服务启动。部署依赖见本目录 requirements.txt（精简版）。
 # ---------------------------------------------------------------------------
+_SOURCE_MODULES = {
+    'KuwoMusicClient': 'kuwo',
+    'QQMusicClient': 'qq',
+    'BodianMusicClient': 'bodian',
+    'FiveSingMusicClient': 'fivesing',
+    'MiguMusicClient': 'migu',
+    'NeteaseMusicClient': 'netease',
+}
+
+
+def _stub_package(name, path):
+    """Register an empty package pointing at the real directory, so
+    submodule imports work without executing the real __init__.py."""
+    import types
+    mod = sys.modules.get(name)
+    if mod is None:
+        mod = types.ModuleType(name)
+        mod.__path__ = [path]
+        mod.__package__ = name
+        sys.modules[name] = mod
+        parent_name, _, attr = name.rpartition('.')
+        if parent_name and parent_name in sys.modules:
+            setattr(sys.modules[parent_name], attr, mod)
+    return mod
+
+
+def _prepare_musicdl_packages():
+    pkg_root = os.path.join(MUSICDL_REPO, 'musicdl')
+    if not os.path.isdir(pkg_root):
+        raise RuntimeError('musicdl 未就绪：原仓库不在 %s' % MUSICDL_REPO)
+    _stub_package('musicdl', pkg_root)
+    _stub_package('musicdl.modules', os.path.join(pkg_root, 'modules'))
+    _stub_package('musicdl.modules.sources',
+                  os.path.join(pkg_root, 'modules', 'sources'))
+    utils = _stub_package('musicdl.modules.utils',
+                          os.path.join(pkg_root, 'modules', 'utils'))
+    # SongInfo.with_valid_download_url 会懒 import tidalutils/appleutils
+    # 只为 isinstance 判断，却会拉入 aigpy/pywidevine 等大依赖。
+    # 本项目不用 TIDAL/Apple 源，用空类 stub 掉这两个模块。
+    import types as _types
+    for _name, _cls in (('tidalutils', 'StreamUrl'),
+                        ('appleutils', 'DownloadItem')):
+        _full = 'musicdl.modules.utils.' + _name
+        if _full not in sys.modules:
+            _mod = _types.ModuleType(_full)
+            setattr(_mod, _cls, type(_cls, (), {}))
+            sys.modules[_full] = _mod
+            setattr(utils, _name, _mod)
+    if not hasattr(utils, 'SongInfo'):
+        # utils/__init__ 只汇总本项目源需要的工具模块（无大依赖），
+        # 在 stub 命名空间里执行它，满足各源 `from ..utils import ...`。
+        init_py = os.path.join(pkg_root, 'modules', 'utils', '__init__.py')
+        with open(init_py, encoding='utf-8') as f:
+            code = compile(f.read(), init_py, 'exec')
+        exec(code, utils.__dict__)
+
+
 class ClientManager:
     def __init__(self):
         self._lock = threading.Lock()
-        self._mc = None
+        self._clients = {}
+        self._errors = {}
 
-    def _build(self):
-        try:
-            from musicdl import musicdl
-        except Exception as err:
-            raise RuntimeError(
-                'musicdl 未就绪：请确认原仓库在 %s，并已安装其依赖'
-                '（pip install -r %s）。原始错误：%s'
-                % (MUSICDL_REPO, os.path.join(MUSICDL_REPO, 'requirements.txt'), err))
-        cfg = {s: {'search_size_per_source': SEARCH_SIZE_PER_SOURCE, 'disable_print': True}
-               for s in SUPPORTED_SOURCES}
-        return musicdl.MusicClient(music_sources=list(SUPPORTED_SOURCES.keys()),
-                                   init_music_clients_cfg=cfg)
+    def _build(self, source):
+        import importlib
+        _prepare_musicdl_packages()
+        module = importlib.import_module(
+            'musicdl.modules.sources.' + _SOURCE_MODULES[source])
+        cls = getattr(module, source)
+        return cls(search_size_per_source=SEARCH_SIZE_PER_SOURCE,
+                   disable_print=True,
+                   work_dir=os.path.join(HERE, 'musicdl_outputs'))
 
     def client(self, source):
         with self._lock:
-            if self._mc is None:
-                self._mc = self._build()
-        return self._mc.music_clients[source]
+            if source in self._clients:
+                return self._clients[source]
+            if source in self._errors:
+                raise self._errors[source]
+            try:
+                client = self._build(source)
+            except Exception as err:
+                wrapped = RuntimeError(
+                    '%s 未就绪（缺依赖或导入失败）：%s: %s'
+                    % (source, type(err).__name__, err))
+                self._errors[source] = wrapped
+                raise wrapped
+            self._clients[source] = client
+            return client
 
 
 MANAGER = ClientManager()
@@ -492,7 +564,8 @@ def api_login():
         return jsonify({'error': '密码不对'}), 401
     resp = jsonify({'ok': True, 'auth_required': True})
     secure = request.is_secure or request.headers.get('X-Forwarded-Proto') == 'https'
-    resp.set_cookie(AUTH_COOKIE, _auth_cookie_value(), max_age=30 * 24 * 3600,
+    # max_age 10 年：浏览器实际上限约 400 天，效果即长期免输
+    resp.set_cookie(AUTH_COOKIE, _auth_cookie_value(), max_age=10 * 365 * 24 * 3600,
                     httponly=True, samesite='Lax', secure=secure, path='/')
     return resp
 

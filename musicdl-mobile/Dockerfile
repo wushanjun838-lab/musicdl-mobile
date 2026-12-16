@@ -15,9 +15,8 @@ WORKDIR /app
 
 # 先只拷依赖清单，利用镜像层缓存
 COPY musicdl-mobile/requirements.txt ./musicdl-mobile/requirements.txt
-COPY musicdl/requirements.txt ./musicdl/requirements.txt
 RUN pip install --upgrade pip \
- && pip install -r musicdl-mobile/requirements.txt -r musicdl/requirements.txt
+ && pip install --no-cache-dir -r musicdl-mobile/requirements.txt
 
 COPY musicdl-mobile ./musicdl-mobile
 COPY musicdl ./musicdl

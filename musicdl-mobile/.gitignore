@@ -5,3 +5,4 @@ venv/
 downloads/
 *.part
 .DS_Store
+.venv-slim/
