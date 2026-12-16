@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#f4f6f8">
+<meta name="theme-color" content="#0a0f1e">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -12,20 +12,31 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
-<link rel="stylesheet" href="/static/style.css?v=9">
+<link rel="stylesheet" href="/static/style.css?v=10">
 </head>
 <body>
 <div class="bg" aria-hidden="true"></div>
 
 <div class="app" id="app">
   <header class="topbar">
-    <div class="brand">
-      <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+    <div class="greet">
+      <span class="greet-avatar" aria-hidden="true">♪</span>
+      <span class="greet-text"><strong id="greetTitle">晚上好</strong><small>发现好音乐</small></span>
     </div>
     <div class="top-actions">
       <button class="icon-btn install-btn" id="installBtn" type="button" hidden>安装到主屏幕</button>
+      <button class="icon-btn bell-btn" id="bellBtn" type="button" aria-label="通知">
+        <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M18 16v-5a6 6 0 1 0-12 0v5l-1.6 3h15.2L18 16zM10 21a2.2 2.2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <i class="bell-dot" aria-hidden="true"></i>
+      </button>
     </div>
   </header>
+
+  <button class="home-search" id="homeSearch" type="button" aria-label="搜索歌曲、歌手">
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><line x1="16.5" y1="16.5" x2="21" y2="21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    <span>搜歌、歌手</span>
+    <svg class="home-search-eq" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 10v4M9.5 7v10M14 4.5v15M18.5 8.5v7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  </button>
 
   <nav class="catbar" id="catbar" aria-label="分类"></nav>
 
@@ -44,15 +55,31 @@
 
   <main class="results-wrap" id="resultsWrap">
     <section id="homeHero">
-      <h1 class="greeting">今天听什么？</h1>
-      <p class="greeting-sub">点开就能听。</p>
+      <button class="hero-main skeleton" id="heroMain" type="button" aria-label="播放今日推荐">
+        <span class="hero-cover" id="heroCover"><span class="cover-fallback big">♪</span></span>
+        <span class="hero-shade" aria-hidden="true"></span>
+        <span class="hero-badge">✦ 今日推荐</span>
+        <span class="hero-more" aria-hidden="true">···</span>
+        <span class="hero-info">
+          <strong class="hero-name" id="heroName">正在加载推荐…</strong>
+          <small class="hero-artist" id="heroArtist">点开就能听</small>
+          <span class="hero-tags" id="heroTags"></span>
+        </span>
+        <span class="hero-play" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="30" height="30"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+        </span>
+      </button>
       <div class="home-head">
-        <h2 class="section-title" id="homeSectionTitle">为你推荐</h2>
-        <p class="home-status" id="homeStatus" aria-live="polite">正在加载推荐…</p>
+        <h2 class="section-title" id="homeSectionTitle"><i aria-hidden="true"></i>歌单专辑</h2>
+        <button class="section-more" id="albumMore" type="button">更多 ›</button>
       </div>
-      <div class="carousel" id="carousel" aria-label="专辑推荐，左右滑动"></div>
-      <div class="tile-grid" id="tileGrid"></div>
-      <h2 class="section-title">全部歌曲</h2>
+      <div class="carousel" id="carousel" aria-label="歌单专辑，左右滑动"></div>
+      <div class="tile-grid" id="tileGrid" hidden></div>
+      <div class="home-head hot-head">
+        <h2 class="section-title"><i aria-hidden="true"></i>热门歌曲</h2>
+        <button class="section-more" id="hotAll" type="button">全部 ›</button>
+      </div>
+      <p class="home-status" id="homeStatus" aria-live="polite">正在加载推荐…</p>
     </section>
     <section id="mineSection" hidden>
       <div class="mine-card profile-card">
@@ -113,6 +140,9 @@
       <span class="mini-artist" id="miniArtist">搜索并选择一首歌</span>
     </span>
   </button>
+  <button class="round-btn mini-shuffle" id="miniShuffleBtn" type="button" aria-label="随机播放">
+    <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M4 6h4l8 12h4m0 0-2.5-2.5M20 18l-2.5 2.5M4 18h4l2.7-4M13.3 10 16 6h4m0 0-2.5-2.5M20 6l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
   <button class="round-btn mini-play" id="miniPlayBtn" type="button" aria-label="播放或暂停">
     <svg class="ic-play" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
     <svg class="ic-pause" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>
@@ -127,43 +157,68 @@
   <div class="player-inner">
     <div class="player-ambient" id="playerAmbient" aria-hidden="true"></div>
     <div class="player-head">
-      <button class="icon-btn" id="playerCloseBtn" type="button" aria-label="收起播放页">
+      <button class="icon-btn player-circle" id="playerCloseBtn" type="button" aria-label="收起播放页">
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 9l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
-      <span class="player-source" id="playerSource"></span>
-      <button class="icon-btn" id="playerDlBtn" type="button" aria-label="下载当前歌曲">
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3v11m0 0l-4.5-4.5M12 14l4.5-4.5M4.5 19.5h15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div class="player-meta">
+        <h2 id="playerTitle">未在播放</h2>
+        <p id="playerArtist">选择一首歌开始</p>
+        <p class="player-album" id="playerAlbum"></p>
+      </div>
+      <button class="icon-btn player-circle" id="playerMoreBtn" type="button" aria-label="更多">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg>
       </button>
+      <span class="player-source" id="playerSource" hidden></span>
     </div>
 
     <div class="big-cover" id="bigCover"><span class="cover-fallback big">♪</span></div>
 
-    <div class="player-meta">
-      <h2 id="playerTitle">未在播放</h2>
-      <p id="playerArtist">选择一首歌开始</p>
-    </div>
-
     <div class="lyrics" id="lyrics" aria-label="歌词"><div class="lyric-empty">暂无歌词</div></div>
 
     <div class="seek-row">
-      <span class="time" id="curTime">0:00</span>
       <div class="seek-wrap">
         <div class="seek-bubble" id="seekBubble" aria-hidden="true">0:00</div>
         <input class="seek" id="seekBar" type="range" min="0" max="1000" value="0" step="1" aria-label="播放进度">
       </div>
-      <span class="time" id="durTime">0:00</span>
+      <div class="seek-times"><span class="time" id="curTime">0:00</span><span class="time" id="durTime">0:00</span></div>
     </div>
 
     <div class="controls">
+      <button class="round-btn ctrl-side" id="playerFavBtn" type="button" aria-label="收藏当前歌曲">
+        <svg viewBox="0 0 24 24" width="27" height="27" aria-hidden="true"><path d="M12 20.5C6 16.5 3 13.3 3 9.6 3 6.9 5 5 7.5 5c1.8 0 3.4 1 4.5 2.6C13.1 6 14.7 5 16.5 5 19 5 21 6.9 21 9.6c0 3.7-3 6.9-9 10.9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      </button>
       <button class="round-btn ctrl" id="prevBtn" type="button" aria-label="上一首">
-        <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M18 5l-9 7 9 7zM6.5 5H4v14h2.5z" fill="currentColor"/></svg>
+        <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M19 6l-8.5 6L19 18zM7 6H5v12h2z" fill="currentColor"/></svg>
       </button>
       <button class="round-btn ctrl play" id="playBtn" type="button" aria-label="播放或暂停">
-        <svg class="ic-play" viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
-        <svg class="ic-pause" viewBox="0 0 24 24" width="34" height="34" aria-hidden="true" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>
+        <svg class="ic-play" viewBox="0 0 24 24" width="36" height="36" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+        <svg class="ic-pause" viewBox="0 0 24 24" width="36" height="36" aria-hidden="true" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>
       </button>
       <button class="round-btn ctrl" id="nextBtn" type="button" aria-label="下一首">
-        <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M6 5l9 7-9 7zM17.5 5H20v14h-2.5z" fill="currentColor"/></svg>
+        <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M5 6l8.5 6L5 18zM17 6h2v12h-2z" fill="currentColor"/></svg>
+      </button>
+      <button class="round-btn ctrl-side" id="loopBtn" type="button" aria-label="循环模式">
+        <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M17 3.5 20.5 7 17 10.5M20 7H8a4 4 0 0 0-4 4M7 20.5 3.5 17 7 13.5M4 17h12a4 4 0 0 0 4-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="loop-one" id="loopOne" hidden>1</span>
+      </button>
+    </div>
+
+    <div class="player-actions">
+      <button type="button" id="qualityBtn">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 10v4M9.5 7v10M14 4.5v15M18.5 8.5v7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <span id="qualityLabel">音质</span>
+      </button>
+      <button type="button" id="playerDlBtn">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3v11m0 0l-4.5-4.5M12 14l4.5-4.5M4.5 19.5h15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>下载</span>
+      </button>
+      <button type="button" id="shareBtn">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="6" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="17.5" cy="5.5" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="17.5" cy="18.5" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8.4 10.8l6.8-4M8.4 13.2l6.8 4" stroke="currentColor" stroke-width="1.9"/></svg>
+        <span>分享</span>
+      </button>
+      <button type="button" id="playlistBtn">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 6h13M4 11h13M4 16h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M15 14.5 20 17.5l-5 3z" fill="currentColor"/></svg>
+        <span>播放列表</span>
       </button>
     </div>
   </div>
@@ -187,6 +242,6 @@
 
 <audio id="audio" preload="metadata"></audio>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="/static/app.js?v=9"></script>
+<script src="/static/app.js?v=10"></script>
 </body>
 </html>

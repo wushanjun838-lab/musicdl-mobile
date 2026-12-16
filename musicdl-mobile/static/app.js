@@ -171,6 +171,8 @@ function showSkeleton() {
     '<li class="card skeleton" aria-hidden="true"><div class="card-cover"></div>' +
     '<div class="card-main"><div class="sk-line w60"></div><div class="sk-line w40"></div></div></li>'
   ).join('');
+  const hero = $('#heroMain');
+  if (hero && currentView === 'home') hero.classList.add('skeleton');
   const car = $('#carousel');
   if (car && currentView === 'home') {
     car.innerHTML = Array.from({ length: 3 }, () =>
@@ -297,14 +299,16 @@ function addCard(t, container) {
     t.file_size ? `<span class="tag">${esc(t.file_size)}</span>` : '',
     t.ext ? `<span class="tag${t.lossless ? ' lossless' : ''}">${esc(t.ext.toUpperCase())}${t.lossless ? ' 无损' : ''}</span>` : '',
   ].join('');
+  const rank = searchCardIndex; // addCard 调用前已自增，rank 即序号
   li.innerHTML = `
+    <span class="card-rank" aria-hidden="true">${rank}</span>
     <div class="card-cover">
       <span class="cover-fallback">♪</span>
       ${t.cover_url ? `<img src="${esc(t.cover_url)}" loading="lazy" alt="" referrerpolicy="no-referrer">` : ''}
       <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
     </div>
     <div class="card-main">
-      <div class="card-name">${esc(t.song_name)}</div>
+      <div class="card-name">${esc(t.song_name)}${rank === 1 ? ' <span class="hot-tag">HOT</span>' : ''}</div>
       <div class="card-artist">${esc(t.singers)}${t.album ? ' · ' + esc(t.album) : ''}</div>
       <div class="card-meta">${meta}</div>
     </div>
@@ -380,8 +384,13 @@ async function play(token, skipCount = 0) {
   $('#miniTitle').textContent = t.song_name;
   $('#miniArtist').textContent = t.lazy ? '正在解析播放地址…' : t.singers;
   $('#playerTitle').textContent = t.song_name;
-  $('#playerArtist').textContent = t.singers + (t.album ? ` · ${t.album}` : '');
+  $('#playerArtist').textContent = '· ' + t.singers;
+  $('#playerAlbum').textContent = t.album ? `${t.album} · 专辑` : '';
   $('#playerSource').textContent = t.source_label || t.source || '';
+  $('#qualityLabel').textContent = t.lossless ? '无损音质' : (t.ext ? t.ext.toUpperCase() + ' 音质' : '音质');
+  syncPlayerFav(t);
+  const bigEl = $('#bigCover');
+  bigEl.classList.remove('track-in'); void bigEl.offsetWidth; bigEl.classList.add('track-in');
   setCover($('#miniCover'), t, false);
   setCover($('#bigCover'), t, true);
   $('#playerAmbient').style.backgroundImage =
@@ -467,7 +476,15 @@ $('#playBtn').addEventListener('click', togglePlay);
 $('#miniNextBtn').addEventListener('click', () => step(1));
 $('#nextBtn').addEventListener('click', () => step(1));
 $('#prevBtn').addEventListener('click', () => step(-1));
-audio.addEventListener('ended', () => step(1));
+let loopMode = 'list'; // list 列表循环 / one 单曲循环
+audio.addEventListener('ended', () => {
+  if (loopMode === 'one') { audio.currentTime = 0; audio.play().catch(() => {}); }
+  else step(1);
+});
+function syncPlayerFav(t) {
+  const b = $('#playerFavBtn');
+  if (b && t) b.classList.toggle('on', isFav(t));
+}
 let audioErrSkips = 0;
 audio.addEventListener('error', () => {
   if (!currentToken || !audio.src) return;
@@ -626,6 +643,37 @@ $('#playerCloseBtn').addEventListener('click', closePlayer);
 $('#playerDlBtn').addEventListener('click', (e) => {
   if (currentToken) startDownload(currentToken, e.currentTarget);
 });
+$('#playerFavBtn').addEventListener('click', () => {
+  const t = currentToken && tracks.get(currentToken);
+  if (!t) { toast('先选一首歌'); return; }
+  toggleFav(t); syncPlayerFav(t); syncCards();
+});
+$('#loopBtn').addEventListener('click', () => {
+  loopMode = loopMode === 'list' ? 'one' : 'list';
+  $('#loopBtn').classList.toggle('on', loopMode === 'one');
+  $('#loopOne').hidden = loopMode !== 'one';
+  haptic(); toast(loopMode === 'one' ? '单曲循环' : '列表循环');
+});
+$('#qualityBtn').addEventListener('click', () => {
+  const t = currentToken && tracks.get(currentToken);
+  toast(t ? `${t.source_label || t.source} · ${t.ext ? t.ext.toUpperCase() : ''}${t.lossless ? ' 无损' : ''}${t.file_size ? ' · ' + t.file_size : ''}` : '先选一首歌');
+});
+$('#shareBtn').addEventListener('click', async () => {
+  const t = currentToken && tracks.get(currentToken);
+  if (!t) { toast('先选一首歌'); return; }
+  const text = `${t.song_name} - ${t.singers}`;
+  try {
+    if (navigator.share) await navigator.share({ title: text, text, url: location.href });
+    else { await navigator.clipboard.writeText(`${text} ${location.href}`); toast('已复制分享链接'); }
+  } catch { /* 用户取消分享 */ }
+});
+$('#playlistBtn').addEventListener('click', () => {
+  closePlayer();
+  toast(queue.length ? `播放列表共 ${queue.length} 首` : '播放列表为空');
+  const el = document.querySelector('#results .card.playing') || document.querySelector('.hot-head');
+  if (el) setTimeout(() => el.scrollIntoView({ behavior: REDUCED_MOTION ? 'auto' : 'smooth', block: 'center' }), 80);
+});
+$('#playerMoreBtn').addEventListener('click', openDownloads);
 
 /* ---------------- 歌词 ---------------- */
 let lyricLines = [];
@@ -938,8 +986,8 @@ const CATEGORIES = [
   { label: '排行榜', q: '排行榜热歌' },
   { label: '新歌', q: '新歌' },
   { label: '经典', q: '经典老歌' },
-  { label: '伤感', q: '伤感情歌' },
   { label: '抖音热歌', q: '抖音热歌' },
+  { label: '伤感', q: '伤感情歌' },
   { label: '周杰伦', q: '周杰伦' },
   { label: '治愈', q: '治愈系歌曲' },
 ];
@@ -958,7 +1006,9 @@ function switchView(view) {
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
+  document.body.dataset.view = view;
   $('#catbar').hidden = view !== 'home';
+  const hs = $('#homeSearch'); if (hs) hs.hidden = view !== 'home';
   $('#homeHero').hidden = view !== 'home';
   $('#searchHead').hidden = view !== 'search';
   $('#mineSection').hidden = view !== 'mine';
@@ -971,7 +1021,7 @@ function switchView(view) {
 
 function selectCategory(cat, btn) {
   document.querySelectorAll('.cat').forEach((b) => b.classList.toggle('on', b === btn));
-  $('#homeSectionTitle').textContent = cat.label === '推荐' ? '为你推荐' : cat.label;
+  $('#homeSectionTitle').innerHTML = '<i aria-hidden="true"></i>歌单专辑';
   runSearch(cat.q);
 }
 
@@ -1024,13 +1074,38 @@ function renderMine() {
 /* ---------------- 首页专辑卡片横滑（cover-flow 式） ----------------
    借鉴 Bramus/Addy Osmani 纯 CSS cover-flow（scroll-snap 居中吸附）+
    JS 按距中心距离缩放/透明度/旋转，安卓 WebView 也流畅。 */
+let heroToken = null;
+function renderHero(sorted) {
+  const hero = $('#heroMain');
+  if (!hero) return;
+  const t = sorted.find((x) => x.cover_url) || sorted[0];
+  if (!t) return;
+  heroToken = t.token;
+  hero.classList.remove('skeleton');
+  hero.dataset.token = t.token;
+  $('#heroName').textContent = t.song_name;
+  $('#heroArtist').textContent = `${t.singers}${t.album ? ' · ' + t.album : ''}`;
+  $('#heroTags').innerHTML = [
+    t.source_label || t.source,
+    t.lossless ? '无损' : (t.ext ? t.ext.toUpperCase() : ''),
+  ].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('');
+  const cover = $('#heroCover');
+  cover.innerHTML = '<span class="cover-fallback big">♪</span>' +
+    (t.cover_url ? `<img src="${esc(t.cover_url)}" alt="" referrerpolicy="no-referrer">` : '');
+  const img = cover.querySelector('img');
+  if (img) img.addEventListener('error', () => {
+    if (!img.dataset.proxied) { img.dataset.proxied = '1'; img.src = `/api/cover/${encodeURIComponent(t.token)}`; }
+    else img.remove();
+  });
+}
 function renderCarousel(sorted) {
+  renderHero(sorted);
   const car = $('#carousel');
   if (!car) return;
   const seen = new Set();
   const picks = [];
   for (const t of sorted) {
-    if (!t.cover_url) continue;
+    if (!t.cover_url || t.token === heroToken) continue;
     const key = `${t.song_name}|${t.singers}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -1047,10 +1122,12 @@ function renderCarousel(sorted) {
       <span class="album-cover">
         <span class="cover-fallback big">♪</span>
         <img src="${esc(t.cover_url)}" loading="lazy" alt="" referrerpolicy="no-referrer">
-        <span class="album-play" aria-hidden="true">${ICON_PLAY}</span>
-      </span>
-      <span class="album-name">${esc(t.song_name)}</span>
-      <span class="album-artist">${esc(t.singers)} · ${esc(t.source_label || t.source)}</span>`;
+        <span class="album-info">
+          <span class="album-name">${esc(t.song_name)}</span>
+          <span class="album-artist">${esc(t.singers)}</span>
+          <span class="album-sub">▶ ${esc(t.source_label || t.source)}${t.duration ? ' · ' + esc(t.duration) : ''}</span>
+        </span>
+      </span>`;
     const img = card.querySelector('img');
     img.addEventListener('error', () => {
       if (!img.dataset.proxied) { img.dataset.proxied = '1'; img.src = `/api/cover/${encodeURIComponent(t.token)}`; }
@@ -1082,10 +1159,8 @@ function updateCarouselFx() {
     const r = card.getBoundingClientRect();
     const cardCenter = r.left + r.width / 2;
     const dist = Math.min(1, Math.abs(cardCenter - center) / (cr.width * 0.62));
-    const scale = 1 - dist * 0.16;
-    const rot = (cardCenter < center ? 1 : -1) * dist * 14;
-    card.style.transform = `perspective(900px) rotateY(${rot}deg) scale(${scale})`;
-    card.style.opacity = String(1 - dist * 0.45);
+    card.style.transform = '';
+    card.style.opacity = String(1 - dist * 0.12);
     card.classList.toggle('center', dist < 0.18);
   });
 }
@@ -1146,12 +1221,31 @@ async function initApp() {
     b.addEventListener('click', () => {
       document.querySelectorAll('.cat').forEach((c) =>
         c.classList.toggle('on', c.textContent === tile.title));
-      $('#homeSectionTitle').textContent = tile.title;
+      $('#homeSectionTitle').innerHTML = '<i aria-hidden="true"></i>歌单专辑';
       runSearch(tile.q);
     });
     grid.appendChild(b);
   });
-  const hero = $('#heroCard'); if (hero) hero.addEventListener('click', () => runSearch('热门歌曲'));
+  const hour = new Date().getHours();
+  $('#greetTitle').textContent = hour < 6 ? '夜深了' : hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好';
+  $('#bellBtn').addEventListener('click', () => toast('暂无新通知'));
+  $('#homeSearch').addEventListener('click', () => { haptic(); switchView('search'); });
+  const scrollToHot = () => {
+    const el = document.querySelector('.hot-head');
+    if (el) el.scrollIntoView({ behavior: REDUCED_MOTION ? 'auto' : 'smooth', block: 'start' });
+  };
+  $('#albumMore').addEventListener('click', scrollToHot);
+  $('#hotAll').addEventListener('click', scrollToHot);
+  $('#heroMain').addEventListener('click', () => {
+    if (!heroToken) return;
+    if (heroToken === currentToken) togglePlay(); else play(heroToken);
+  });
+  $('#miniShuffleBtn').addEventListener('click', () => {
+    if (queue.length < 2) { toast('先选一首歌再随机播放'); return; }
+    let next = currentToken;
+    while (next === currentToken) next = queue[Math.floor(Math.random() * queue.length)];
+    haptic(); play(next);
+  });
   document.querySelectorAll('.nav-item').forEach((b) =>
     b.addEventListener('click', () => { haptic(); switchView(b.dataset.view); }));
   $('#mineDlBtn').addEventListener('click', openDownloads);
