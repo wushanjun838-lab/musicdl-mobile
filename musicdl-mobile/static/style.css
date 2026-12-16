@@ -121,3 +121,27 @@ svg .fill{fill:currentColor;stroke:none}
   padding:11px 20px;border-radius:999px;font-size:14px;white-space:nowrap}
 .toast[hidden]{display:none}
 :focus-visible{outline:2px solid #b79cff;outline-offset:2px}
+
+/* v26 我的 + 底部导航 + 联想/历史 */
+.screen{padding-bottom:196px}
+.player{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
+.tabbar{position:fixed;left:16px;right:16px;bottom:calc(14px + env(safe-area-inset-bottom));
+  max-width:448px;margin:0 auto;height:64px;border-radius:24px;z-index:25;
+  display:flex;padding:6px}
+.tabbar[hidden]{display:none}
+.tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  border-radius:18px;color:rgba(255,255,255,.58);font-size:12px;min-height:44px}
+.tabbar button svg{width:22px;height:22px}
+.tabbar button.on{color:#fff;background:rgba(255,255,255,.16);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
+.mini{bottom:calc(90px + env(safe-area-inset-bottom))}
+.avatar{cursor:pointer}
+.empty{color:rgba(255,255,255,.55);font-size:14px;text-align:center;margin:22px 0 8px}
+.suggest-list{border-radius:20px;padding:6px;margin-top:2px}
+.suggest-list button{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;
+  border-radius:14px;text-align:left;font-size:15px;min-height:44px}
+.suggest-list button:active{background:rgba(255,255,255,.12)}
+.suggest-list svg{width:17px;height:17px;color:rgba(255,255,255,.55);flex:none}
+.row.loading{opacity:.55;pointer-events:none}
+
+#search.searching #suggestBox,#search.searching #historyBox,#search.searching #hotBox{display:none}
