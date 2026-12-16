@@ -1188,3 +1188,93 @@ body[data-view="home"] #results .hot-tag{display:inline-block;vertical-align:2px
 .album-info{padding:20px 14px 12px;background:linear-gradient(180deg,transparent,rgba(10,14,28,.55) 46%,rgba(8,11,22,.88))}
 .ctrl::before{display:none}
 .bottom-nav .nav-item.on{background:transparent!important;box-shadow:none}
+
+/* ================= v11 首页对照效果图修正 =================
+   逐项对齐效果图比例: 整体缩小一档、字体收细、封面铺满、
+   光晕透底、热门列表首屏多露、迷你播放器/导航收薄。 */
+:root{--nav-h:60px;--mini-h:64px}
+.bg{background:
+  radial-gradient(480px 400px at 96% -12%,rgba(246,190,110,.46),transparent 60%),
+  radial-gradient(440px 420px at -18% 8%,rgba(70,100,255,.36),transparent 64%),
+  radial-gradient(500px 460px at 114% 82%,rgba(40,180,170,.30),transparent 64%),
+  radial-gradient(420px 360px at -4% 112%,rgba(240,170,90,.28),transparent 64%),
+  linear-gradient(180deg,#0d152b,#0a0f1e 50%,#070b16)}
+.app{padding:calc(var(--safe-t) + 8px) calc(var(--safe-r) + 18px) 0 calc(var(--safe-l) + 18px)}
+/* 问候区 */
+.topbar{padding:0 0 11px}
+.greet{gap:10px}
+.greet-avatar{width:37px;height:37px;font-size:15px;
+  background:radial-gradient(circle at 35% 30%,#f2c98d,#9a6a4a 52%,#2c3a63)}
+.greet-text strong{font-size:15px;font-weight:650}
+.greet-text small{font-size:11px;margin-top:1px}
+.bell-btn{width:38px;height:38px;min-width:38px}
+.bell-btn svg{width:18px;height:18px}
+.bell-dot{top:7px;right:8px;width:7px;height:7px}
+/* 搜索 + 分类 */
+.home-search{min-height:44px;padding:0 16px;font-size:14px;gap:9px;
+  background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.16)}
+.home-search svg{width:17px;height:17px}
+.catbar{margin:0 -18px;padding:12px 18px 14px;gap:9px}
+.cat{min-height:36px;padding:0 18px;font-size:14px;font-weight:550}
+.cat.on{font-weight:700}
+/* 今日推荐主推卡 */
+.hero-main{height:196px;border-radius:20px}
+.hero-badge{top:13px;left:13px;padding:5px 11px;font-size:11.5px}
+.hero-more{top:11px;right:13px;width:32px;height:32px;font-size:14px}
+.hero-info{left:17px;right:80px;bottom:15px;gap:2px}
+.hero-name{font-size:25px;font-weight:800;letter-spacing:.3px}
+.hero-artist{font-size:12.5px}
+.hero-tags{gap:6px;margin-top:6px}
+.hero-tags span{padding:2px 9px;font-size:10.5px}
+.hero-play{right:16px;bottom:16px;width:52px;height:52px}
+.hero-play svg{width:24px;height:24px}
+.hero-cover img,.album-cover img{position:absolute;inset:0;width:100%;height:100%;
+  object-fit:cover;object-position:center;display:block}
+/* 占位不再粉色大渐变: 深蓝暖棕 + 弱音符, 贴近封面氛围 */
+.cover-fallback{background:linear-gradient(150deg,#33406e 0%,#5a4a52 55%,#8a5f3d 100%);
+  color:rgba(255,255,255,.38);font-size:18px}
+.cover-fallback.big{font-size:44px}
+/* 区块标题 */
+.home-head{margin:19px 0 11px}
+.home-head .section-title{font-size:17px;font-weight:750;gap:8px}
+.section-title i{width:12px}
+.section-more{font-size:12px;min-height:32px}
+/* 歌单专辑横滑 */
+.carousel{gap:12px;padding:2px 18px 6px;margin:0 -18px;scroll-padding:0 18px}
+.album-card{flex:0 0 152px;max-width:152px}
+.album-cover{aspect-ratio:.97;border-radius:17px}
+.album-info{padding:24px 12px 11px}
+.album-name{font-size:14.5px;font-weight:700}
+.album-artist{font-size:11.5px}
+.album-sub{font-size:10.5px;margin-top:2px}
+/* 热门歌曲列表 */
+body[data-view="home"] #results .card{min-height:62px;padding:7px 2px}
+body[data-view="home"] #results .card-rank{width:20px;font-size:14px;font-weight:650}
+body[data-view="home"] #results .card-cover{width:46px;height:46px;border-radius:10px}
+body[data-view="home"] #results .card-name{font-size:15px;font-weight:600}
+body[data-view="home"] #results .card-artist{font-size:12px;margin-top:2px}
+body[data-view="home"] #results .card-btn{width:38px;height:44px}
+body[data-view="home"] #results .card-btn svg{width:20px;height:20px}
+/* 迷你播放器 + 导航收薄 */
+.mini-player{border-radius:20px;padding:7px 11px 7px 9px;
+  bottom:calc(var(--safe-b) + var(--nav-h) + 16px)}
+.mini-cover{width:46px;height:46px;border-radius:10px}
+.mini-title{font-size:14px;font-weight:650}
+.mini-artist{font-size:11.5px}
+.mini-progress{left:65px;right:106px;bottom:8px}
+.mini-shuffle{width:38px;height:44px}
+.mini-shuffle svg{width:19px;height:19px}
+.mini-play{width:44px;height:44px}
+.mini-play svg{width:21px;height:21px}
+#miniNextBtn{width:40px;height:44px}
+#miniNextBtn svg{width:21px;height:21px}
+.bottom-nav{border-radius:999px;padding:6px}
+.nav-item{height:48px;font-size:11px;gap:2px}
+.nav-item svg{width:20px;height:20px}
+.results-wrap{padding-bottom:calc(var(--mini-h) + var(--nav-h) + var(--safe-b) + 34px)}
+/* v11 对照细修 */
+.album-info{backdrop-filter:none;-webkit-backdrop-filter:none;
+  background:linear-gradient(180deg,transparent,rgba(10,14,28,.42) 52%,rgba(8,11,22,.86))}
+body[data-view="home"] #results .card::before{display:none}
+.bottom-nav .nav-item.on{background:transparent;box-shadow:none}
+.greet-avatar{background-size:cover;background-position:center}

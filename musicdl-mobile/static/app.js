@@ -21,6 +21,15 @@ const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden=
 const ICON_HEART = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M12 20.5C6 16.5 3 13.3 3 9.6 3 6.9 5 5 7.5 5c1.8 0 3.4 1 4.5 2.6C13.1 6 14.7 5 16.5 5 19 5 21 6.9 21 9.6c0 3.7-3 6.9-9 10.9z" fill="currentColor"/></svg>';
 const ICON_DL = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3v11m0 0l-4.5-4.5M12 14l4.5-4.5M4.5 19.5h15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* 封面走后端代理优先（防盗链/直连失败），失败再直连，最后留占位 */
+const coverSrc = (t) => `/api/cover/${encodeURIComponent(t.token)}`;
+function bindCoverError(img, t) {
+  if (!img) return;
+  img.addEventListener('error', () => {
+    if (!img.dataset.direct && t.cover_url) { img.dataset.direct = '1'; img.src = t.cover_url; }
+    else img.remove();
+  });
+}
 
 /* ---------------- 音乐源 ---------------- */
 const FALLBACK_SOURCES = [
@@ -304,7 +313,7 @@ function addCard(t, container) {
     <span class="card-rank" aria-hidden="true">${rank}</span>
     <div class="card-cover">
       <span class="cover-fallback">♪</span>
-      ${t.cover_url ? `<img src="${esc(t.cover_url)}" loading="lazy" alt="" referrerpolicy="no-referrer">` : ''}
+      ${t.cover_url ? `<img src="${coverSrc(t)}" loading="lazy" alt="" referrerpolicy="no-referrer">` : ''}
       <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
     </div>
     <div class="card-main">
@@ -317,12 +326,7 @@ function addCard(t, container) {
       <button class="card-btn fav${isFav(t) ? ' on' : ''}" type="button" aria-label="收藏 ${esc(t.song_name)}">${ICON_HEART}</button>
       <button class="card-btn dl" type="button" aria-label="下载 ${esc(t.song_name)}">${ICON_DL}</button>
     </div>`;
-  const img = li.querySelector('img');
-  if (img) img.addEventListener('error', () => {
-    // 直连封面失败 -> 走后端代理 -> 还失败就留玻璃占位
-    if (!img.dataset.proxied) { img.dataset.proxied = '1'; img.src = `/api/cover/${encodeURIComponent(t.token)}`; }
-    else img.remove();
-  });
+  bindCoverError(li.querySelector('img'), t);
   li.addEventListener('click', () => {
     if (t.token === currentToken) togglePlay();
     else play(t.token);
@@ -368,9 +372,9 @@ function setCover(el, t, big) {
   img.referrerPolicy = 'no-referrer';
   img.onload = () => { el.innerHTML = ''; el.appendChild(img); };
   img.onerror = () => {
-    if (!img.dataset.proxied) { img.dataset.proxied = '1'; img.src = `/api/cover/${encodeURIComponent(t.token)}`; }
+    if (!img.dataset.direct) { img.dataset.direct = '1'; img.src = t.cover_url; }
   };
-  img.src = t.cover_url;
+  img.src = coverSrc(t);
 }
 
 async function play(token, skipCount = 0) {
@@ -1089,14 +1093,12 @@ function renderHero(sorted) {
     t.source_label || t.source,
     t.lossless ? '无损' : (t.ext ? t.ext.toUpperCase() : ''),
   ].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('');
+  const avatar = document.querySelector('.greet-avatar');
+  if (avatar && t.cover_url) { avatar.style.backgroundImage = `url("${coverSrc(t)}")`; avatar.textContent = ''; }
   const cover = $('#heroCover');
   cover.innerHTML = '<span class="cover-fallback big">♪</span>' +
-    (t.cover_url ? `<img src="${esc(t.cover_url)}" alt="" referrerpolicy="no-referrer">` : '');
-  const img = cover.querySelector('img');
-  if (img) img.addEventListener('error', () => {
-    if (!img.dataset.proxied) { img.dataset.proxied = '1'; img.src = `/api/cover/${encodeURIComponent(t.token)}`; }
-    else img.remove();
-  });
+    (t.cover_url ? `<img src="${coverSrc(t)}" alt="" referrerpolicy="no-referrer">` : '');
+  bindCoverError(cover.querySelector('img'), t);
 }
 function renderCarousel(sorted) {
   renderHero(sorted);
@@ -1121,18 +1123,14 @@ function renderCarousel(sorted) {
     card.innerHTML = `
       <span class="album-cover">
         <span class="cover-fallback big">♪</span>
-        <img src="${esc(t.cover_url)}" loading="lazy" alt="" referrerpolicy="no-referrer">
+        <img src="${coverSrc(t)}" loading="lazy" alt="" referrerpolicy="no-referrer">
         <span class="album-info">
           <span class="album-name">${esc(t.song_name)}</span>
           <span class="album-artist">${esc(t.singers)}</span>
           <span class="album-sub">▶ ${esc(t.source_label || t.source)}${t.duration ? ' · ' + esc(t.duration) : ''}</span>
         </span>
       </span>`;
-    const img = card.querySelector('img');
-    img.addEventListener('error', () => {
-      if (!img.dataset.proxied) { img.dataset.proxied = '1'; img.src = `/api/cover/${encodeURIComponent(t.token)}`; }
-      else img.remove();
-    });
+    bindCoverError(card.querySelector('img'), t);
     card.addEventListener('click', () => {
       if (t.token === currentToken) togglePlay();
       else play(t.token);

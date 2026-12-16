@@ -1279,6 +1279,9 @@ def api_cover(token):
         return _mock_cover_svg()
     if not isinstance(url, str) or not url.startswith('http'):
         return '', 404
+    # 酷我封面 700px 过大拖慢首屏，换 300px 足够手机显示
+    if 'kuwo.cn' in url:
+        url = url.replace('/700/', '/300/')
     try:
         up = requests.get(url, headers={'User-Agent': entry['headers'].get('User-Agent', 'Mozilla/5.0')},
                           timeout=(10, 20), verify=False)
