@@ -1006,14 +1006,32 @@ document.addEventListener('keydown', (e) => {
 
 
 /* ---------------- App 结构：首页 / 搜索 / 我的 ---------------- */
-const CATEGORIES = [
-  { label: '推荐', q: '热门歌曲' },
+/* 年龄段推歌：只换首页歌曲内容，界面（简约高级绿/字号/配色）不变 */
+const AGE_GROUPS = [
+  { id: 'teen', label: '青少年', desc: '抖音热歌 · 流行新歌', q: '抖音热歌',
+    catQ: ['抖音热歌', '流行新歌', '排行榜热歌', '华语流行', '周杰伦', '治愈系歌曲'] },
+  { id: 'youth', label: '青年', desc: '流行 · 独立 · 治愈', q: '热门歌曲',
+    catQ: ['热门歌曲', '精选歌单', '排行榜热歌', '经典专辑', '周杰伦', '治愈系歌曲'] },
+  { id: 'middle', label: '中年', desc: '经典老歌 · 粤语 · 摇滚', q: '经典老歌',
+    catQ: ['经典老歌', '怀旧金曲', '粤语经典', '经典摇滚', 'Beyond', '邓丽君'] },
+  { id: 'senior', label: '长辈', desc: '怀旧金曲 · 戏曲 · 民歌', q: '怀旧金曲',
+    catQ: ['怀旧金曲', '经典老歌', '戏曲', '民歌经典', '邓丽君', '红歌经典'] },
+];
+const BASE_CATEGORIES = [
+  { label: '推荐', q: null },
   { label: '歌单', q: '精选歌单' },
   { label: '榜单', q: '排行榜热歌' },
   { label: '专辑', q: '经典专辑' },
   { label: '歌手', q: '周杰伦' },
   { label: '电台', q: '治愈系歌曲' },
 ];
+let currentAge = (() => {
+  try {
+    const saved = localStorage.getItem('shenggui_age');
+    return AGE_GROUPS.find((a) => a.id === saved) || AGE_GROUPS[1];
+  } catch { return AGE_GROUPS[1]; }
+})();
+const CATEGORIES = BASE_CATEGORIES;
 const TILES = [
   { title: '周杰伦', sub: '晴天 · 稻香 · 夜曲', q: '周杰伦', glow: 'rgba(255,150,60,.85)' },
   { title: '经典老歌', sub: '岁月里的旋律', q: '经典老歌', glow: 'rgba(255,90,110,.8)' },
@@ -1047,7 +1065,46 @@ function switchView(view) {
 function selectCategory(cat, btn) {
   document.querySelectorAll('.cat').forEach((b) => b.classList.toggle('on', b === btn));
   $('#homeSectionTitle').textContent = '精选歌单';
-  runSearch(cat.q);
+  runSearch(cat.q || currentAge.q);
+}
+function renderCategories() {
+  const catbar = $('#catbar');
+  catbar.innerHTML = '';
+  BASE_CATEGORIES.forEach((cat, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cat' + (i === 0 ? ' on' : '');
+    b.textContent = cat.label;
+    b.addEventListener('click', () => selectCategory({ label: cat.label, q: currentAge.catQ[i] }, b));
+    catbar.appendChild(b);
+  });
+}
+function applyAge(id, reload) {
+  const age = AGE_GROUPS.find((a) => a.id === id) || AGE_GROUPS[1];
+  currentAge = age;
+  try { localStorage.setItem('shenggui_age', age.id); } catch { /* 忽略 */ }
+  document.querySelectorAll('.age-opt').forEach((b) => {
+    const on = b.dataset.age === age.id;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+  renderCategories();
+  if (reload) {
+    switchView('home');
+    runSearch(age.q);
+  }
+}
+function initAges() {
+  const wrap = $('#agePicker'); if (!wrap) return;
+  wrap.innerHTML = '';
+  AGE_GROUPS.forEach((age) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'age-opt';
+    b.dataset.age = age.id; b.setAttribute('role', 'radio');
+    b.innerHTML = `<strong>${age.label}</strong><small>${age.desc}</small>`;
+    b.addEventListener('click', () => { applyAge(age.id, true); toast('已切换为' + age.label + '推荐'); });
+    wrap.appendChild(b);
+  });
 }
 
 /* 本地存储：最近播放 / 收藏（APK WebView DOM storage 同样可用） */
@@ -1244,19 +1301,12 @@ function initThemes(){
 try{applyTheme(localStorage.getItem('shenggui_theme')||'green')}catch{applyTheme('green')}
 
 async function initApp() {
+  initAges();
   initThemes();
+  applyAge(currentAge.id, false);
   const now=new Date();
   const gd=$('#greetDate'); if(gd) gd.textContent=`${now.getMonth()+1}月${now.getDate()}日 ${'星期'+'日一二三四五六'[now.getDay()]}`;
-  // 分类胶囊
-  const catbar = $('#catbar');
-  CATEGORIES.forEach((cat, i) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'cat' + (i === 0 ? ' on' : '');
-    b.textContent = cat.label;
-    b.addEventListener('click', () => selectCategory(cat, b));
-    catbar.appendChild(b);
-  });
+  // 分类胶囊（applyAge 已按年龄段渲染）
   // 首页瓷砖卡
   const grid = $('#tileGrid');
   TILES.forEach((tile) => {
@@ -1309,7 +1359,7 @@ async function initApp() {
   switchView('home');
   showSkeleton();
   await loadSources();
-  runSearch('热门歌曲'); // 首页推荐流（后端预热缓存，打开秒出）
+  runSearch(currentAge.q); // 首页推荐流（按年龄段推歌，后端预热缓存）
 }
 
 initApp().catch((e) => { console.error(e); toast('初始化失败，刷新试试'); });
