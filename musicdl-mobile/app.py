@@ -526,7 +526,7 @@ def _is_preview(song, total=None):
 
 # 直连解析接口并发限流：此前 8 个验证线程同时打解析接口会互相拖慢到
 # 全部超时（首批 17 秒才出、酷我整源被拖没），限到 6 并发 + 超时重试一次。
-_DIRECT_SEM = threading.Semaphore(4)  # v31 实测海棠10并发全超时，限4并发保单发成功率
+_DIRECT_SEM = threading.Semaphore(6)  # v36 并发提速  # v31 实测海棠10并发全超时，限4并发保单发成功率
 DIRECT_SOURCES = ('KuwoMusicClient', 'BodianMusicClient', 'NeteaseMusicClient')
 
 _RESOLVE_CACHE = {}   # (kind,rid) -> (ts, url, total, fmt) 已严格探活
@@ -615,7 +615,7 @@ def _direct_resolve(entry, timeout=6):
 # 限流（实测连续请求后返回空），故：只在现有解析失败/JOOX 时用、429 后
 # 全局冷却 5 分钟、失败一律回退原有解析，绝不堵搜索流水线。
 _GD_COOLDOWN_UNTIL = [0.0]
-_GD_SEM = threading.Semaphore(4)
+_GD_SEM = threading.Semaphore(6)  # v36 并发提速
 
 def _gd_url(source, rid, br, timeout):
     if time.time() < _GD_COOLDOWN_UNTIL[0] or timeout < 0.8:
@@ -678,7 +678,7 @@ def _gd_resolve(entry, timeout=4):
 # 2026-12-18：kw 星海 yy.kxwa.top 1.9s、海棠 kw 1.38s；wy 海棠
 # wy_song_kw standard 完整版 4.12MB（hq 档 481KB 是 30 秒试听，绝不接）；
 # tx vkeys quality=6 1.53s 完整版。全部经 _probe_audio+_is_preview 验真。
-_LX_SEM = threading.Semaphore(4)
+_LX_SEM = threading.Semaphore(6)  # v36 并发提速
 def _lx_get_json(url, params=None, headers=None, timeout=3.0):
     if timeout < 0.8 or not _LX_SEM.acquire(timeout=timeout):
         return None
@@ -792,11 +792,11 @@ def _resolve_track(entry, timeout=8, fast=False):
                 except Exception:
                     pass
             ts = [threading.Thread(target=_race, args=('lx',
-                    lambda: _lx_resolve(entry, timeout=min(timeout, 4.0))), daemon=True),
+                    lambda: _lx_resolve(entry, timeout=min(timeout, 2.8))), daemon=True),
                   threading.Thread(target=_race, args=('gd',
-                    lambda: _gd_resolve(entry, timeout=min(timeout, 4.0))), daemon=True)]
+                    lambda: _gd_resolve(entry, timeout=min(timeout, 2.8))), daemon=True)]
             for t in ts: t.start()
-            deadline = time.time() + min(timeout, 4.5)
+            deadline = time.time() + min(timeout, 3.0)
             while time.time() < deadline and 'song' not in race and any(t.is_alive() for t in ts):
                 time.sleep(0.03)
             if 'song' in race:
@@ -805,16 +805,16 @@ def _resolve_track(entry, timeout=8, fast=False):
         elif source in ('KuwoMusicClient', 'BodianMusicClient'):
             # v33 海棠短超时优先、失败洛雪：并行竞速实测把上游打到全超时0结果，
             # 串行但每线限2.2s，成功即出、失败不拖7秒
-            direct = _direct_resolve(entry, timeout=min(timeout, 2.6))
+            direct = _direct_resolve(entry, timeout=min(timeout, 2.0))
             if direct is None:
-                direct = _lx_resolve(entry, timeout=min(timeout, 2.6))
+                direct = _lx_resolve(entry, timeout=min(timeout, 2.0))
             if direct is not None:
                 entry['song_info'] = direct
                 return direct
         # v28: JOOX 先走 GD br=128（实测解析 0.4s 级完整 mp3），
         # 网易云海棠失败时 GD 兜底；失败回退下面原有解析，不放松验证。
         if source in ('JooxMusicClient', 'NeteaseMusicClient'):
-            gd = _gd_resolve(entry, timeout=min(timeout, 4.0))
+            gd = _gd_resolve(entry, timeout=min(timeout, 2.8))
             if gd is not None:
                 entry['song_info'] = gd
                 return gd
@@ -938,8 +938,8 @@ SOURCE_RELIABILITY = {
     'MiguMusicClient': -20, 'KugouMusicClient': -20, 'SodaMusicClient': -20,
 }
 # v26 扩量：最多验证出 80 首可播、尝试 240 首，12 个验证线程流式上屏。
-VERIFY_WORKERS = int(os.environ.get('MUSICDL_VERIFY_WORKERS', '6'))  # 直连快车道
-SLOW_VERIFY_WORKERS = int(os.environ.get('MUSICDL_SLOW_VERIFY_WORKERS', '3'))  # JOOX/5sing 慢车道，不堵直连源
+VERIFY_WORKERS = int(os.environ.get('MUSICDL_VERIFY_WORKERS', '8'))  # v36 首批提速  # 直连快车道
+SLOW_VERIFY_WORKERS = int(os.environ.get('MUSICDL_SLOW_VERIFY_WORKERS', '4'))  # JOOX/5sing 慢车道，不堵直连源
 VERIFY_MAX_PLAYABLE = int(os.environ.get('MUSICDL_VERIFY_MAX', '200'))  # v33 显示全部：80首封顶是显示不全主因
 VERIFY_MAX_ATTEMPTS = int(os.environ.get('MUSICDL_VERIFY_ATTEMPTS', '600'))
 RESOLVE_TIMEOUT = float(os.environ.get('MUSICDL_RESOLVE_TIMEOUT', '4'))
@@ -1822,6 +1822,9 @@ def _search_stream_counted(keyword, sources, collected):
                 _p = json.loads(msg.split('data: ', 1)[1])
                 if _p.get('playable'):
                     collected.append(_p)
+                    # v36 增量缓存：攒够一批就写入，重复搜秒出，不等整条流结束
+                    if len(collected) in (15, 30, 60, 120):
+                        _cache_put(keyword, [s for s in SOURCE_ORDER if s in sources], list(collected))
             except Exception:
                 pass
         yield msg
@@ -1863,7 +1866,7 @@ def _fast_metadata(keyword, collect):
                 'show_copyright_off': 1, 'newver': 1, 'ft': 'music',
                 'cluster': 0, 'strategy': 2012, 'encoding': 'utf8',
                 'rformat': 'json', 'vermerge': 1, 'mobi': 1, 'issubtitle': 1},
-                headers={'User-Agent': 'Mozilla/5.0'}, timeout=(2, 4), verify=False)
+                headers={'User-Agent': 'Mozilla/5.0'}, timeout=(1.5, 3), verify=False)
             for x in (r.json().get('abslist') or []):
                 rid = str(x.get('MUSICRID') or '').removeprefix('MUSIC_')
                 name = _clean_text(x.get('NAME') or x.get('SONGNAME'))
@@ -1891,7 +1894,7 @@ def _fast_metadata(keyword, collect):
                 'types': 'search', 'source': 'joox', 'name': keyword,
                 'count': 30, 'pages': 1},
                 headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.gdstudio.xyz/'},
-                timeout=(2, 4), verify=False)
+                timeout=(1.5, 3), verify=False)
             if r.status_code == 429:
                 _GD_COOLDOWN_UNTIL[0] = time.time() + 300
                 return
@@ -1920,7 +1923,7 @@ def _fast_metadata(keyword, collect):
                 'types': 'search', 'source': 'netease', 'name': keyword,
                 'count': 30, 'pages': 1},
                 headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.gdstudio.xyz/'},
-                timeout=(2, 4), verify=False)
+                timeout=(1.5, 3), verify=False)
             if r.status_code == 429:
                 _GD_COOLDOWN_UNTIL[0] = time.time() + 300
                 return
