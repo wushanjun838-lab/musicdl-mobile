@@ -476,6 +476,8 @@ def _probe_audio(url, headers=None, cookies=None, strict=True, deadline=None):
         if strict:
             if total <= 0:
                 return False, 0, fmt
+            if total >= 1800 * 1024:
+                return True, total, fmt  # v32 大小已过试听门槛，省尾部一轮往返提速
             # 尾部探活：完整文件可达，不是只有试听片段/截断文件
             tail_start = max(0, total - 1024)
             _remain = (deadline - time.time()) if deadline else 2.0
@@ -506,18 +508,23 @@ def _is_preview(song, total=None):
             total = 0
     if not total:
         return True  # 大小未知无法证明是完整版，宁可不显示
+    # v32 试听硬门槛：30 秒试听即使 320kbps 也只有约 1.2MB，
+    # 完整单曲（>=90 秒、128kbps）至少约 1.44MB。低于 1.8MB 一律拒绝，
+    # 不管元数据时长写得多好看（海棠 wy hq 档 481KB 试听就是这样漏的）。
+    if total < 1800 * 1024:
+        return True
     if dur and dur < 60:
         return True  # 太短，多为片段/铃声
     if dur:
-        # 完整版即使 64kbps 也约 8KB/s；465KB/5min 明显 30 秒试听。
+        # 完整版 128kbps 约 16KB/s；下限 9KB/s 拦低码率试听/截断，
         # 上限防无损冒充 mp3（320kbps 约 40KB/s）。
-        return total < dur * 7000 or total > dur * 55000
-    # 时长未知：至少 2MB 才可能是完整歌曲
-    return total < 2 * 1024 * 1024
+        return total < dur * 9000 or total > dur * 55000
+    # 时长未知：至少 2.5MB（128kbps 约 160 秒）才可能是完整歌曲
+    return total < 2500 * 1024
 
 # 直连解析接口并发限流：此前 8 个验证线程同时打解析接口会互相拖慢到
 # 全部超时（首批 17 秒才出、酷我整源被拖没），限到 6 并发 + 超时重试一次。
-_DIRECT_SEM = threading.Semaphore(4)  # v31 实测海棠10并发全超时，限4并发保单发成功率
+_DIRECT_SEM = threading.Semaphore(6)  # v31 实测海棠10并发全超时，限4并发保单发成功率
 DIRECT_SOURCES = ('KuwoMusicClient', 'BodianMusicClient', 'NeteaseMusicClient')
 
 _RESOLVE_CACHE = {}   # (kind,rid) -> (ts, url, total, fmt) 已严格探活
@@ -663,6 +670,96 @@ def _gd_resolve(entry, timeout=4):
     return None
 
 
+# ---------------------------------------------------------------------------
+# v32 洛雪 LX Music 风格多线路解析（公开自定义源线路实测后接入，无他人
+# cookie/会员）：Dialen/Huibq 等洛雪源本质是多线路回退链+验真。实测
+# 2026-12-18：kw 星海 yy.kxwa.top 1.9s、海棠 kw 1.38s；wy 海棠
+# wy_song_kw standard 完整版 4.12MB（hq 档 481KB 是 30 秒试听，绝不接）；
+# tx vkeys quality=6 1.53s 完整版。全部经 _probe_audio+_is_preview 验真。
+_LX_SEM = threading.Semaphore(8)
+def _lx_get_json(url, params=None, headers=None, timeout=3.0):
+    if timeout < 0.8 or not _LX_SEM.acquire(timeout=timeout):
+        return None
+    try:
+        h = {'User-Agent': 'Mozilla/5.0'}
+        if headers: h.update(headers)
+        r = _HTTP.get(url, params=params, headers=h, timeout=max(0.8, timeout), verify=False)
+        return r.json()
+    except Exception:
+        return None
+    finally:
+        _LX_SEM.release()
+
+def _lx_url_candidates(entry, timeout):
+    """按洛雪线路表返回候选直链生成器列表（kw/wy/tx）。"""
+    song = entry['song_info']; source = entry['source']
+    sr = (getattr(song, 'raw_data', None) or {}).get('search') or {}
+    rid = str(sr.get('MUSICRID') or sr.get('musicrid') or sr.get('id') or
+              sr.get('songmid') or getattr(song, 'identifier', '') or '').removeprefix('MUSIC_')
+    name = str(getattr(song, 'song_name', '') or '')
+    singer = str(getattr(song, 'singers', '') or '')
+    cands = []
+    if source in ('KuwoMusicClient', 'BodianMusicClient') and rid.isdigit():
+        def kw_xinghai():
+            d = _lx_get_json('https://yy.kxwa.top/lx/api/',
+                {'source': 'kw', 'quality': '128k', 'songmid': rid, 'name': name, 'singer': singer},
+                timeout=min(timeout, 3.0))
+            return d.get('url') if isinstance(d, dict) and d.get('code') == 200 else None
+        cands.append(kw_xinghai)
+    elif source == 'NeteaseMusicClient' and rid.isdigit():
+        def wy_haitang():
+            # 只接 standard 完整版；hq 档是 30 秒试听，永不接入
+            d = _lx_get_json('https://musicapi.haitangw.net/music/wy_song_kw.php',
+                {'id': rid, 'level': 'standard'},
+                {'Referer': 'https://music.163.com/'}, timeout=min(timeout, 3.0))
+            return ((d.get('data') or {}).get('url')) if isinstance(d, dict) else None
+        cands.append(wy_haitang)
+    elif source == 'QQMusicClient' and rid:
+        def tx_vkeys():
+            d = _lx_get_json('https://api.vkeys.cn/music/tencent/song/link',
+                {'mid': rid, 'quality': 6}, {'Referer': 'https://y.qq.com/'},
+                timeout=min(timeout, 3.0))
+            return ((d.get('data') or {}).get('url')) if isinstance(d, dict) and d.get('code') == 0 else None
+        def tx_xunhuisi():
+            d = _lx_get_json('https://api.xunhuisi.store/API/QQMusic/Song.php',
+                {'mid': rid, 'type': 'json'}, timeout=min(timeout, 3.5))
+            return d.get('music_url') if isinstance(d, dict) else None
+        cands.extend([tx_vkeys, tx_xunhuisi])
+    return cands
+
+def _lx_resolve(entry, timeout=4):
+    """洛雪线路并行竞速，任一验真完整版即用。"""
+    import copy as _copy
+    cands = _lx_url_candidates(entry, timeout)
+    if not cands:
+        return None
+    song = entry['song_info']
+    deadline = time.time() + timeout
+    result = {}
+    def run(fn):
+        try:
+            url = fn()
+            if not isinstance(url, str) or not url.startswith('http'):
+                return
+            ok, total, fmt = _probe_audio(url, deadline=deadline)
+            if ok and not _is_preview(song, total) and 'song' not in result:
+                resolved = _copy.copy(song)
+                resolved.download_url = url
+                resolved.ext = fmt or 'mp3'
+                resolved.download_url_status = {'ok': True, 'lx': True}
+                resolved.file_size = f"{total / 1048576:.2f} MB"
+                entry['fmt'] = fmt
+                entry['verified_at'] = time.time()
+                result['song'] = resolved
+        except Exception:
+            pass
+    ts = [threading.Thread(target=run, args=(fn,), daemon=True) for fn in cands]
+    for t in ts: t.start()
+    while time.time() < deadline and 'song' not in result and any(t.is_alive() for t in ts):
+        time.sleep(0.03)
+    return result.get('song')
+
+
 def _resolve_track(entry, timeout=8, fast=False):
     """解析播放直链。fast=True（搜索验证阶段）：直连源只走直连，
     失败立刻放弃，绝不用官方解析的十几秒堵住验证流水线；
@@ -676,6 +773,11 @@ def _resolve_track(entry, timeout=8, fast=False):
             return song
         source = entry['source']
         started = time.time()
+        if source == 'QQMusicClient':
+            lx = _lx_resolve(entry, timeout=min(timeout, 4.0))
+            if lx is not None:
+                entry['song_info'] = lx
+                return lx
         if source == 'NeteaseMusicClient':
             # v31 网易云竞速：海棠 vs GD音乐台并行，谁先严格探活通过用谁，
             # 单源超时不再串行等（实测本地 GD 0.81s / 海棠 1.31s）
@@ -687,8 +789,8 @@ def _resolve_track(entry, timeout=8, fast=False):
                         race['song'] = r
                 except Exception:
                     pass
-            ts = [threading.Thread(target=_race, args=('direct',
-                    lambda: _direct_resolve(entry, timeout=min(timeout, 4.0))), daemon=True),
+            ts = [threading.Thread(target=_race, args=('lx',
+                    lambda: _lx_resolve(entry, timeout=min(timeout, 4.0))), daemon=True),
                   threading.Thread(target=_race, args=('gd',
                     lambda: _gd_resolve(entry, timeout=min(timeout, 4.0))), daemon=True)]
             for t in ts: t.start()
@@ -699,7 +801,11 @@ def _resolve_track(entry, timeout=8, fast=False):
                 entry['song_info'] = race['song']
                 return race['song']
         else:
-            direct = _direct_resolve(entry, timeout=min(timeout, 5.0))
+            # v32 酷我/波点：海棠直连优先（实测1.5s），失败再洛雪星海线，
+            # 不并行竞速抢信号量拖慢整条验证流水线
+            direct = _direct_resolve(entry, timeout=min(timeout, 3.5))
+            if direct is None:
+                direct = _lx_resolve(entry, timeout=min(timeout, 3.5))
             if direct is not None:
                 entry['song_info'] = direct
                 return direct
@@ -1348,11 +1454,9 @@ def _cache_restore():
                 url = r.pop('_url', ''); lyric = r.pop('_lyric', '')
                 headers = r.pop('_headers', {}); cookies = r.pop('_cookies', {})
                 if not url or url == LAZY_URL: continue
-                _dur=sum(int(x)*60**i for i,x in enumerate(reversed([y for y in str(r.get('duration') or '').split(':') if y.isdigit()])))
-                _fs=str(r.get('file_size') or '').upper()
-                try:_mb=float(''.join(c for c in _fs if c.isdigit() or c=='.'))*(1 if 'MB' in _fs else .001)
-                except:_mb=99
-                if _dur>=90 and _mb*1048576 < _dur*7000: continue
+                import types as _tt
+                if _is_preview(_tt.SimpleNamespace(duration=r.get('duration'), file_size=r.get('file_size')), None):
+                    continue  # v32 缓存里的试听/短片段不恢复
                 src = next((k for k, v in SUPPORTED_SOURCES.items() if v['short'] == r.get('source')), 'KuwoMusicClient')
                 song = _t.SimpleNamespace(download_url=url, lyric=lyric, source=src,
                     song_name=r.get('song_name'), singers=r.get('singers'), album=r.get('album'),
@@ -1496,6 +1600,11 @@ def _cache_get(keyword, sources):
         n = _seen_src.get(pl.get('source'), 0)
         _seen_src[pl.get('source')] = n + 1
         return _rescore(pl) - n * 12
+    import types as _tt2
+    payloads = [pl for pl in payloads if not _is_preview(
+        _tt2.SimpleNamespace(duration=pl.get('duration'), file_size=pl.get('file_size')), None)]
+    if not payloads:
+        return None
     ranked = sorted(payloads, key=_eff, reverse=True)
     out = []
     for pl in ranked:
@@ -1590,6 +1699,81 @@ def _search_queries(keyword):
                 queries.append(extra)
         return queries[:4]
     return [kw]
+
+def _fast_song(source, name, singers, album, cover, dur, ident, raw):
+    import types as _t
+    return _t.SimpleNamespace(
+        download_url=LAZY_URL, source=source, song_name=name, singers=singers,
+        album=album, ext='', file_size='', identifier=ident, duration_s=dur or None,
+        duration=_fmt_duration(dur) if dur else '', lyric=None,
+        cover_url=cover or None, raw_data={'search': raw},
+        with_valid_download_url=False, default_download_headers={},
+        default_download_cookies={})
+
+def _fast_metadata(keyword, collect):
+    """v32 快速元数据通道（洛雪式直连）：酷我搜索 API + GD JOOX 搜索，
+    不等 musicdl 各源慢搜索（线上实测各源元数据超时 0 条、首事件 5 秒）。
+    只喂元数据，播放仍走严格验真，试听不上屏。"""
+    def kuwo():
+        try:
+            r = _HTTP.get('https://search.kuwo.cn/r.s', params={
+                'client': 'kt', 'all': keyword, 'pn': 0, 'rn': 20,
+                'uid': 794762570, 'ver': 'kwplayer_ar_9.2.2.1', 'vipver': 1,
+                'show_copyright_off': 1, 'newver': 1, 'ft': 'music',
+                'cluster': 0, 'strategy': 2012, 'encoding': 'utf8',
+                'rformat': 'json', 'vermerge': 1, 'mobi': 1, 'issubtitle': 1},
+                headers={'User-Agent': 'Mozilla/5.0'}, timeout=(2, 4), verify=False)
+            for x in (r.json().get('abslist') or []):
+                rid = str(x.get('MUSICRID') or '').removeprefix('MUSIC_')
+                name = _clean_text(x.get('NAME') or x.get('SONGNAME'))
+                if not rid.isdigit() or not name:
+                    continue
+                dur = int(float(x.get('DURATION') or 0))
+                if dur and dur < 60:
+                    continue
+                pic = str(x.get('MVPIC') or '')
+                cover = ('https://img4.kuwo.cn/star/albumcover/300/' + pic.lstrip('/')) if pic else ''
+                song = _fast_song('KuwoMusicClient', name,
+                    _clean_text(x.get('ARTIST')), _clean_text(x.get('ALBUM')),
+                    cover, dur, rid, {'MUSICRID': 'MUSIC_' + rid, 'id': rid})
+                token = REGISTRY.add(song, 'KuwoMusicClient', headers={}, cookies={})
+                collect(token, _track_payload(song, token),
+                        _relevance_score(song, keyword, 'KuwoMusicClient') + 15,
+                        'KuwoMusicClient')
+        except Exception as err:
+            print(f'[fast] kuwo {keyword} 失败 {type(err).__name__}', file=sys.stderr, flush=True)
+    def joox():
+        if time.time() < _GD_COOLDOWN_UNTIL[0]:
+            return
+        try:
+            r = _HTTP.get('https://music-api.gdstudio.xyz/api.php', params={
+                'types': 'search', 'source': 'joox', 'name': keyword,
+                'count': 10, 'pages': 1},
+                headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.gdstudio.xyz/'},
+                timeout=(2, 4), verify=False)
+            if r.status_code == 429:
+                _GD_COOLDOWN_UNTIL[0] = time.time() + 300
+                return
+            for x in (r.json() or []):
+                if not isinstance(x, dict):
+                    continue
+                rid = str(x.get('id') or '')
+                name = _clean_text(x.get('name'))
+                if not rid or not name:
+                    continue
+                artists = x.get('artist') or []
+                singers = ' / '.join(_clean_text(a) for a in artists) if isinstance(artists, list) else _clean_text(artists)
+                song = _fast_song('JooxMusicClient', name, singers,
+                    _clean_text(x.get('album')), '', 0, rid, {'id': rid})
+                token = REGISTRY.add(song, 'JooxMusicClient', headers={}, cookies={})
+                collect(token, _track_payload(song, token),
+                        _relevance_score(song, keyword, 'JooxMusicClient') - 20,
+                        'JooxMusicClient')
+        except Exception as err:
+            print(f'[fast] joox {keyword} 失败 {type(err).__name__}', file=sys.stderr, flush=True)
+    threading.Thread(target=kuwo, daemon=True).start()
+    threading.Thread(target=joox, daemon=True).start()
+
 
 def _search_stream_live(keyword, sources, max_playable=None):
     """v27 流水线：元数据各源并行（带超时）-> 分车道并行验证 -> 流式上屏。
@@ -1811,6 +1995,7 @@ def _search_stream_live(keyword, sources, max_playable=None):
     for source in valid:
         emit('source_start', {'source': source,
                               'label': SUPPORTED_SOURCES[source]['label']})
+    _fast_metadata(keyword, collect)
     for qi, query in enumerate(queries):
         for source in valid:
             if qi == 0:
@@ -1848,7 +2033,7 @@ def _safe_search(client, keyword, url, bucket, progress):
         # 注意：musicdl 各具体源的 _search 签名只有 progress，没有 progress_id
         # （只有基类有），多传会 TypeError 并被吞掉，导致所有源恒为 0 条。
         client._search(keyword=keyword, search_url=url,
-                        request_overrides={'timeout': (1.5, 2.5)},
+                        request_overrides={'timeout': (2, 3.5)},
                         song_infos=bucket, progress=progress)
     except Exception as err:
         print(f'[search] {getattr(client, "source", "?")} _search failed: '
@@ -2360,7 +2545,8 @@ def api_stream(token):
     range_header = request.headers.get('Range')
 
     def fetch_upstream():
-        upstream_headers = dict(entry['headers'])
+        upstream_headers = {'User-Agent': 'Mozilla/5.0', 'Referer': 'https://www.kuwo.cn/'}
+        upstream_headers.update(entry['headers'])
         if range_header:
             upstream_headers['Range'] = range_header
         return _HTTP.get(url, headers=upstream_headers,
@@ -2395,6 +2581,37 @@ def api_stream(token):
                 up.close()
             return 'upstream unavailable', 502
 
+    # v32 播放时试听拦截：上游总大小已知且像试听（<1.8MB 或与时长不符）
+    # 就重解析一次，仍是试听直接 502，绝不把 30 秒片段喂给播放器。
+    def _upstream_total(resp):
+        cr = resp.headers.get('Content-Range', '')
+        if '/' in cr:
+            try: return int(cr.rsplit('/', 1)[1])
+            except Exception: pass
+        if resp.status_code == 200:
+            try: return int(resp.headers.get('Content-Length') or 0)
+            except Exception: pass
+        return 0
+    _tot = _upstream_total(up)
+    if _tot and _is_preview(song, _tot):
+        up.close()
+        if _refresh_entry(entry, timeout=5):
+            song = entry['song_info']
+            url = getattr(song, 'download_url', None)
+            try:
+                up = fetch_upstream()
+            except Exception:
+                up = None
+            if up is not None and up.status_code in (200, 206):
+                _tot = _upstream_total(up)
+                if _tot and _is_preview(song, _tot):
+                    up.close(); up = None
+            elif up is not None:
+                up.close(); up = None
+        else:
+            up = None
+        if up is None:
+            return 'preview rejected', 502
     ext = (entry.get('fmt') or str(song.ext) or 'mp3').lstrip('.').lower()
     resp_headers = {
         'Content-Type': RESULT_EXT_TO_MIME.get(ext, 'audio/mpeg'),
@@ -2541,12 +2758,12 @@ if __name__ == '__main__':
             for sid in defaults:
                 try:MANAGER.client(sid)
                 except Exception:pass
-            for kw in ('晴天','周杰伦','热门歌曲','抖音热歌','经典老歌','陈奕迅','林俊杰','薛之谦'):
-                _warm_one(kw,defaults,20)
+            for kw in ('晴天','周杰伦','热门歌曲'):
+                _warm_one(kw,defaults,12)
             while True:
                 time.sleep(900)
                 for kw in ('晴天','周杰伦','热门歌曲','抖音热歌','经典老歌'):
                     _warm_one(kw,defaults,20)
         _cache_restore()
-        threading.Thread(target=_prewarm,daemon=True).start()
+        threading.Timer(25,_prewarm).start()  # v32 延迟预热，先让用户首搜
     app.run(host=host, port=port, threaded=True, debug=False)
