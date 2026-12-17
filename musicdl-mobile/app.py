@@ -1196,7 +1196,7 @@ _QQ_CACHE = {}
 _QQ_CACHE_LOCK = threading.Lock()
 
 def _qq_lookup(song_name, singers, timeout=3.0):
-    name = _clean_text(song_name)
+    name = _clean_text(song_name).translate(_TRAD2SIMP)
     singer = re.split(r'[/、&]', _clean_text(singers))[0].strip()
     if not name:
         return None
@@ -1276,6 +1276,91 @@ def _lyric_netease(rid, timeout=3.0):
                   timeout=timeout, verify=False)
     return ((r.json().get('lrc') or {}).get('lyric') or '').strip()
 
+def _lyric_match_score(song_name, singers, cand_name, cand_singers, duration_s=0, cand_duration=0):
+    score = 0
+    n, cn = _norm_text(song_name), _norm_text(cand_name)
+    core, ccore = _name_core(song_name), _name_core(cand_name)
+    if n and n == cn:
+        score += 100
+    elif core and core == ccore:
+        score += 80
+    elif core and (core in ccore or ccore in core):
+        score += 35
+    singer = _norm_text(re.split(r'[/、&]', _clean_text(singers))[0])
+    csingers = _norm_text(cand_singers)
+    if singer and singer in csingers:
+        score += 60
+    elif singer and csingers and (csingers in singer):
+        score += 30
+    try:
+        if duration_s and cand_duration:
+            diff = abs(float(duration_s) - float(cand_duration))
+            score += 25 if diff <= 3 else 10 if diff <= 8 else -min(40, int(diff))
+    except Exception:
+        pass
+    return score
+
+def _lyric_netease_search(song_name, singers, duration_s=0, timeout=3.5):
+    """非网易云源也按歌名+歌手搜网易云拿歌词（v34 覆盖兜底）。"""
+    singer = re.split(r'[/、&]', _clean_text(singers))[0].strip()
+    r = _HTTP.get('https://music.163.com/api/cloudsearch/pc',
+                  params={'s': f'{_clean_text(song_name)} {singer}'.strip(),
+                          'type': 1, 'limit': 10, 'offset': 0},
+                  headers={'User-Agent': 'Mozilla/5.0',
+                           'Referer': 'https://music.163.com/'},
+                  timeout=timeout, verify=False)
+    rows = ((r.json().get('result') or {}).get('songs') or []) if r.status_code == 200 else []
+    best, best_score = None, -1
+    for row in rows:
+        artists = ' '.join(_clean_text(a.get('name')) for a in row.get('ar') or row.get('artists') or [])
+        dur = (row.get('dt') or row.get('duration') or 0) / 1000.0
+        score = _lyric_match_score(song_name, singers, row.get('name'), artists, duration_s, dur)
+        if score > best_score:
+            best, best_score = row, score
+    if not best or best_score < 80 or not str(best.get('id') or '').isdigit():
+        return ''
+    return _lyric_netease(str(best['id']), timeout=timeout)
+
+def _lyric_kuwo(song_name, singers, duration_s=0, rid_hint='', timeout=3.5):
+    """酷我歌词：有 id 直取，没有按歌名+歌手搜酷我再取 lrclist 转 LRC。"""
+    rid = str(rid_hint or '').removeprefix('MUSIC_')
+    if not rid.isdigit():
+        singer = re.split(r'[/、&]', _clean_text(singers))[0].strip()
+        r = _HTTP.get('https://search.kuwo.cn/r.s', params={
+            'client': 'kt', 'all': f'{_clean_text(song_name)} {singer}'.strip(),
+            'pn': 0, 'rn': 10, 'uid': 794762570, 'ver': 'kwplayer_ar_9.2.2.1',
+            'vipver': 1, 'show_copyright_off': 1, 'newver': 1, 'ft': 'music',
+            'cluster': 0, 'strategy': 2012, 'encoding': 'utf8',
+            'rformat': 'json', 'vermerge': 1, 'mobi': 1, 'issubtitle': 1},
+            headers={'User-Agent': 'Mozilla/5.0'}, timeout=timeout, verify=False)
+        best, best_score = None, -1
+        for x in (r.json().get('abslist') or []) if r.status_code == 200 else []:
+            score = _lyric_match_score(song_name, singers, x.get('NAME') or x.get('SONGNAME'),
+                                       x.get('ARTIST'), duration_s, x.get('DURATION') or 0)
+            if score > best_score:
+                best, best_score = x, score
+        if not best or best_score < 80:
+            return ''
+        rid = str(best.get('MUSICRID') or '').removeprefix('MUSIC_')
+        if not rid.isdigit():
+            return ''
+    r = _HTTP.get('https://m.kuwo.cn/newh5/singles/songinfoandlrc',
+                  params={'musicId': rid, 'httpsStatus': 1},
+                  headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://www.kuwo.cn/'},
+                  timeout=timeout, verify=False)
+    rows = ((r.json().get('data') or {}).get('lrclist') or []) if r.status_code == 200 else []
+    lines = []
+    for row in rows:
+        text = _clean_text(row.get('lineLyric'))
+        if not text:
+            continue
+        try:
+            t = float(row.get('time') or 0)
+        except Exception:
+            continue
+        lines.append(f'[{int(t // 60):02d}:{t % 60:05.2f}]{text}')
+    return '\n'.join(lines)
+
 def _lyric_qq(song_name, singers, timeout=3.0):
     hit = _qq_lookup(song_name, singers, timeout=timeout)
     if not hit or not hit.get('songmid'):
@@ -1299,69 +1384,123 @@ def _lyric_lrclib(song_name, singers, duration_s=0, timeout=3.0):
     best, best_score = '', -1
     for row in rows if isinstance(rows, list) else []:
         synced = (row.get('syncedLyrics') or '').strip()
-        if len(synced) < 100:
+        plain = (row.get('plainLyrics') or '').strip()
+        cand = synced if len(synced) >= 100 else plain
+        if len(cand) < 100:
             continue
-        score = len(synced)
+        score = len(cand) + (3000 if synced else 0)
+        score += _lyric_match_score(song_name, singers, row.get('trackName'),
+                                    row.get('artistName'), duration_s,
+                                    row.get('duration') or 0) * 20
         if duration_s and row.get('duration'):
             diff = abs(float(row['duration']) - float(duration_s))
             score += 5000 if diff <= 3 else -int(diff) * 10
         if _clean_text(row.get('trackName')).lower() == _clean_text(song_name).lower():
             score += 2000
         if score > best_score:
-            best, best_score = synced, score
+            best, best_score = cand, score
     return best
 
-def _fetch_lyric(entry, timeout=6.0):
+def _safe_lyric(fn):
+    try:
+        return fn() or ''
+    except Exception:
+        return ''
+
+def _fetch_lyric(entry, timeout=8.0):
     song = entry['song_info']
     existing = (getattr(song, 'lyric', '') or '').strip()
     if len(existing) > 50 and existing != 'NULL':
         return existing
     name = _clean_text(getattr(song, 'song_name', ''))
     singers = _clean_text(getattr(song, 'singers', ''))
-    key = (name.lower(), singers.lower())
+    if not name:
+        return ''
+    key = (_name_core(name), _norm_text(singers))
+    now = time.time()
     with _LYRIC_CACHE_LOCK:
         hit = _LYRIC_CACHE.get(key)
-    if hit is not None:
-        if hit:
-            song.lyric = hit
-        return hit
+        if hit and hit[1] > now:
+            if hit[0]:
+                song.lyric = hit[0]
+            return hit[0]
     results = {}
     def run(tag, fn):
         try:
             results[tag] = fn() or ''
         except Exception:
             results[tag] = ''
+    dur = _duration_sec(song)
+    sr = (getattr(song, 'raw_data', None) or {}).get('search') or {}
+    rid = str(sr.get('id') or getattr(song, 'identifier', '') or '')
     threads = []
-    if entry.get('source') == 'NeteaseMusicClient':
-        sr = (getattr(song, 'raw_data', None) or {}).get('search') or {}
-        rid = str(sr.get('id') or getattr(song, 'identifier', '') or '')
-        if rid.isdigit():
-            threads.append(threading.Thread(
-                target=run, args=('netease', lambda: _lyric_netease(rid)), daemon=True))
+    if entry.get('source') == 'NeteaseMusicClient' and rid.isdigit():
+        threads.append(threading.Thread(
+            target=run, args=('netease', lambda: _lyric_netease(rid)), daemon=True))
+    else:
+        threads.append(threading.Thread(
+            target=run, args=('netease', lambda: _lyric_netease_search(name, singers, dur)), daemon=True))
+    kuwo_rid = rid if entry.get('source') == 'KuwoMusicClient' else ''
+    threads.append(threading.Thread(
+        target=run, args=('kuwo', lambda: _lyric_kuwo(name, singers, dur, kuwo_rid)), daemon=True))
     threads.append(threading.Thread(
         target=run, args=('qq', lambda: _lyric_qq(name, singers)), daemon=True))
     threads.append(threading.Thread(
-        target=run, args=('lrclib', lambda: _lyric_lrclib(
-            name, singers, _duration_sec(song))), daemon=True))
+        target=run, args=('lrclib', lambda: _lyric_lrclib(name, singers, dur)), daemon=True))
     for t in threads:
         t.start()
     deadline = time.time() + timeout
     for t in threads:
         t.join(max(0.1, deadline - time.time()))
-    lyric = ''
-    for tag in ('netease', 'qq', 'lrclib'):
+    # 取最优：同步时间轴优先，行数/长度其次；纯文本歌词也保留兜底
+    lyric, best_score = '', -1
+    for tag in ('netease', 'kuwo', 'qq', 'lrclib'):
         cand = (results.get(tag) or '').strip()
-        if len(cand) > 50 and '[' in cand:
-            lyric = cand
-            break
+        if len(cand) <= 50 or cand == 'NULL':
+            continue
+        stamps = cand.count('[')
+        score = (100000 if stamps >= 5 else 0) + stamps * 100 + min(len(cand), 5000)
+        if score > best_score:
+            lyric, best_score = cand, score
+    if not lyric:
+        # 第二轮：去歌手 + 核心名/括号副标题变体（如張桂珍（窗外的桂花開）/Sus）
+        variants = []
+        core_name = re.sub(r'[\(（\[【][^\)）\]】]*[\)）\]】]', '', name).strip()
+        for v in [core_name] + re.findall(r'[\(（]([^\)）]+)[\)）]', name):
+            v = _clean_text(v).translate(_TRAD2SIMP)
+            if v and v not in variants:
+                variants.append(v)
+        results2 = {}
+        threads2 = []
+        for v in variants[:2]:
+            for tag, fn in (('netease', lambda v=v: _lyric_netease_search(v, '', dur)),
+                            ('kuwo', lambda v=v: _lyric_kuwo(v, '', dur)),
+                            ('qq', lambda v=v: _lyric_qq(v, ''))):
+                threads2.append(threading.Thread(
+                    target=lambda tag=tag, fn=fn: results2.__setitem__(
+                        tag + str(len(results2)), (lambda: (fn() or ''))() if False else _safe_lyric(fn)),
+                    daemon=True))
+        for t in threads2:
+            t.start()
+        deadline = time.time() + timeout
+        for t in threads2:
+            t.join(max(0.1, deadline - time.time()))
+        for cand in results2.values():
+            cand = (cand or '').strip()
+            if len(cand) <= 50 or cand == 'NULL':
+                continue
+            stamps = cand.count('[')
+            score = (100000 if stamps >= 5 else 0) + stamps * 100 + min(len(cand), 5000)
+            if score > best_score:
+                lyric, best_score = cand, score
     with _LYRIC_CACHE_LOCK:
-        if len(_LYRIC_CACHE) > 512:
+        if len(_LYRIC_CACHE) > 1024:
             _LYRIC_CACHE.clear()
-        _LYRIC_CACHE[key] = lyric
+        # 成功缓存7天，失败只缓存10分钟，避免一次失败永远没歌词
+        _LYRIC_CACHE[key] = (lyric, now + (7 * 86400 if lyric else 600))
     if lyric:
         song.lyric = lyric
     return lyric
-
 
 def _track_payload(song_info, token):
     '''Serialize a SongInfo into the minimal JSON the frontend needs.'''
@@ -2693,8 +2832,22 @@ def api_cover(token):
 def api_lyric(token):
     entry = REGISTRY.get(token)
     if not entry:
-        return jsonify({'lyric': ''})
-    # v28 歌词链优先（网易云官方/QQ/LRCLIB 并行），不再先触发慢解析；
+        # token 过期/后端重启后，App 带歌名+歌手仍可按名匹配多源歌词
+        name = _clean_text(request.args.get('name'))
+        if not name:
+            return jsonify({'lyric': ''})
+        import types as _t
+        try:
+            dur = float(request.args.get('duration') or 0)
+        except Exception:
+            dur = 0
+        song = _t.SimpleNamespace(song_name=name,
+                                  singers=_clean_text(request.args.get('artist')),
+                                  lyric='', duration_s=dur or None,
+                                  duration=_fmt_duration(dur) if dur else '',
+                                  identifier='', raw_data={})
+        return jsonify({'lyric': _fetch_lyric({'song_info': song, 'source': ''})})
+    # v34 歌词链（网易云搜/酷我/QQ/LRCLIB 四路并行取最优），不再先触发慢解析；
     # 链上没有且曲目未解析时，才走原有解析兜底拿歌词。
     lyric = _fetch_lyric(entry)
     if not lyric and _is_lazy(entry['song_info']):
