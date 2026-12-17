@@ -70,6 +70,8 @@ MOCK_MODE = os.environ.get('MUSICDL_MOCK') == '1'
 # 局域网自用可不设，行为与之前完全一致。
 ACCESS_PASSWORD = os.environ.get('MUSICDL_ACCESS_PASSWORD') or ''
 AUTH_COOKIE = 'musicdl_auth'
+# 爱听 App 内置钥匙的哈希（v35：App 密码与 Altare 环境变量不一致导致歌词/搜索全 401）
+APP_KEY_SHA256 = '1a00958f1a84dc909318b05e4bed5d535c8aff49a43fb03ecf3933be9ec88609'
 
 
 def _auth_cookie_value():
@@ -2486,6 +2488,8 @@ def _require_access_password():
         return None
     header = request.headers.get('X-Access-Password') or ''
     if hmac.compare_digest(header, ACCESS_PASSWORD):
+        return None
+    if header and hmac.compare_digest(hashlib.sha256(header.encode()).hexdigest(), APP_KEY_SHA256):
         return None
     return jsonify({'error': '需要访问密码', 'auth_required': True}), 401
 
