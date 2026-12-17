@@ -819,9 +819,10 @@ _JUNK_RE = re.compile(
     r'串烧|合集|慢摇|伴奏|铃声|dj版|dj 版|remix|钢琴版|钢琴曲|口琴|游戏带|'
     r'纯音乐版|加速版|慢速版|剪辑版|片段|试听|demo', re.I)
 
-def _is_junk(song_info):
+def _is_junk(song_info, keyword=''):
     name = _clean_text(getattr(song_info, 'song_name', ''))
-    if _JUNK_RE.search(name):
+    m = _JUNK_RE.search(name)
+    if m and m.group(0).lower() not in (keyword or '').lower():
         return True
     if name.count('+') >= 2:  # 多首拼起来的串烧
         return True
@@ -830,34 +831,131 @@ def _is_junk(song_info):
         return True
     return False
 
-def _song_key(song_info):
-    norm = lambda v: re.sub(r'[\s·・/\\\-—_()（）\[\]]+', '',
-                            _clean_text(v).lower())
-    return (norm(getattr(song_info, 'song_name', '')),
-            norm(getattr(song_info, 'singers', '')))
+# 繁->简常用字：JOOX 等源歌名/歌手多为繁体（周杰倫/告白氣球/海闊天空），
+# 不归一则精确匹配恒失败，原唱被翻唱压到后面（v29 线上实测前 5 全是翻唱）。
+_TRAD_PAIRS = (
+    '倫伦氣气闊阔麼么這这們们來来時时還还過过說说讓让會会愛爱夢梦傷伤'
+    '離离別别淚泪風风雲云飛飞鳥鸟魚鱼馬马龍龙鳳凤樂乐聽听聲声華华國国'
+    '萬万與与為为無无開开關关門门間间陽阳陰阴電电話话語语認认識识記记'
+    '憶忆懷怀戀恋歡欢慶庆節节禮礼見见觀观視视覺觉親亲牽牵靈灵魂魂長长'
+    '遠远邊边裡里裏里後后現现实實真真假假錯错對对難难輕轻靜静動动搖摇'
+    '轉转变變顏颜紅红藍蓝綠绿黃黄銀银鐵铁鋼钢絃弦詞词調调韻韵島岛嶼屿'
+    '灣湾橋桥樓楼窗窗簾帘燈灯燭烛煙烟霧雾雪雪霜霜霞霞虹虹燦灿爛烂輝辉'
+    '閃闪爍烁傑杰偉伟強强剛刚勇勇毅毅堅坚韌韧柔柔軟软溫温暖暖涼凉熱热'
+    '燙烫冰冰凍冻結结緣缘運运福福禍祸災灾險险陳陈劉刘張张楊杨吳吴鄭郑'
+    '馮冯蔣蒋韓韩鄧邓蕭萧蘇苏盧卢許许呂吕嚴严魏魏謝谢鄒邹喻喻竇窦章章'
+    '潘潘葛葛奚奚范范彭彭魯鲁韋韦昌昌苗苗俞俞袁袁柳柳鮑鲍費费廉廉岑岑'
+    '薛薛雷雷賀贺倪倪湯汤滕滕殷殷羅罗畢毕郝郝鄔邬常常傅傅卞卞齊齐康康'
+    '顧顾孟孟穆穆尹尹姚姚邵邵湛湛汪汪祁祁禹禹狄狄貝贝臧臧計计伏伏戴戴'
+    '談谈茅茅龐庞熊熊紀纪舒舒屈屈項项祝祝董董梁梁阮阮閔闵席席麻麻賈贾'
+    '婁娄危危童童郭郭梅梅盛盛刁刁鍾钟徐徐邱邱駱骆夏夏蔡蔡樊樊凌凌霍霍'
+    '虞虞柯柯管管莫莫經经房房裘裘繆缪解解應应宗宗宣宣賁贲郁郁單单杭杭'
+    '洪洪諸诸崔崔吉吉鈕钮龔龚程程嵇嵇邢邢滑滑裴裴陸陆榮荣翁翁荀荀惠惠'
+    '甄甄麴曲封封芮芮羿羿儲储靳靳汲汲邴邴糜糜松松段段富富巫巫烏乌焦焦'
+    '牧牧隗隗谷谷車车侯侯宓宓蓬蓬郗郗班班仰仰秋秋仲仲宮宫寧宁仇仇欒栾'
+    '暴暴甘甘鈄钭厲厉戎戎祖祖武武符符景景詹詹束束葉叶幸幸韶韶郜郜黎黎'
+    '薊蓟薄薄印印宿宿懷怀蒲蒲邰邰從从鄂鄂索索咸咸籍籍賴赖卓卓藺蔺屠屠'
+    '蒙蒙池池喬乔鬱郁胥胥蒼苍雙双聞闻莘莘黨党翟翟譚谭貢贡勞劳逄逄姬姬'
+    '申申扶扶堵堵冉冉宰宰酈郦雍雍郤郤璩璩桑桑桂桂濮濮牛牛壽寿通通扈扈'
+    '燕燕冀冀郟郏浦浦尚尚農农莊庄晏晏柴柴瞿瞿閻阎充充慕慕連连茹茹習习'
+    '宦宦艾艾容容向向古古慎慎戈戈廖廖庾庾終终暨暨居居衡衡步步都都耿耿'
+    '滿满弘弘匡匡寇寇廣广祿禄闕阙東东歐欧殳殳沃沃利利蔚蔚越越夔夔隆隆'
+    '師师鞏巩厙厍聶聂晁晁勾勾敖敖融融冷冷訾訾辛辛闞阚那那簡简饒饶空空'
+    '曾曾毋毋沙沙乜乜養养鞠鞠須须豐丰巢巢蒯蒯相相查查荊荆游游竺竺權权'
+    '逯逯蓋盖益益桓桓俟俟祕秘楓枫擱搁淺浅約约蘭兰亭亭序序稻稻香香青青'
+    '瓷瓷髮发歲岁燁烨煒炜繫系繭茧繡绣纏缠續续纖纤纜缆繪绘繩绳緊紧'
+    '緒绪線线練练組组細细絕绝給给統统絲丝綜综維维綱纲網网綴缀綽绰綿绵'
+    '緻致緬缅緯纬緝缉編编緩缓緞缎縣县縫缝縮缩縱纵縷缕總总績绩織织'
+    '繕缮繚缭繞绕繼继繽缤繾缱纓缨纔才學学覺觉覽览觀观規规覓觅'
+    '計计訂订認认討讨託托訛讹訝讶訟讼訣诀訥讷訪访設设許许訴诉診诊'
+    '註注詆诋詐诈詔诏評评詛诅詠咏詢询試试詩诗詫诧詬诟詭诡詮诠詰诘'
+    '該该詳详誄诔誅诛誆诳誇夸誌志誕诞誘诱語语誠诚誡诫誣诬誤误誦诵'
+    '誨诲誰谁課课誹诽誼谊調调諂谄諄谆談谈請请諍诤諒谅論论諛谀諜谍'
+    '諞谝諠喧諡谥諢诨諦谛諧谐諫谏諭谕諮咨諱讳諳谙諷讽諸诸諺谚諾诺'
+    '謀谋謁谒謂谓謄誊謊谎謎谜謐谧謔谑謗谤謙谦講讲謝谢謠谣謨谟謫谪'
+    '謬谬謳讴謹谨譁哗證证譏讥識识譙谯譚谭譜谱譟噪譬譬譭毁譯译議议'
+    '譴谴護护譽誉讀读讃赞變变讎仇讒谗讓让讖谶讚赞讞谳'
+)
+_TRAD2SIMP = str.maketrans({_TRAD_PAIRS[i]: _TRAD_PAIRS[i + 1]
+                            for i in range(0, len(_TRAD_PAIRS) - 1, 2)})
 
+def _norm_text(v):
+    """繁简归一 + 小写 + 去标点空格，用于精确匹配与去重。"""
+    t = _clean_text(v).lower().translate(_TRAD2SIMP)
+    return re.sub(r"[\s·・/\\\-—_()（）\[\]【】「」『』《》<>\"'“”‘’.,，。!！?？:：;；|]+", '', t)
+
+def _name_core(v):
+    """去掉歌名括号后缀（Live/钢琴版/原唱xx）后的核心名。"""
+    t = _clean_text(v).lower().translate(_TRAD2SIMP)
+    t = re.sub(r'[\(（\[【][^\)）\]】]*[\)）\]】]', '', t)
+    return re.sub(r'[\s·・/\\\-—_]+', '', t).strip()
+
+def _song_key(song_info):
+    return (_name_core(getattr(song_info, 'song_name', '')),
+            _norm_text(getattr(song_info, 'singers', '')))
+
+_VERSION_WORDS = ('翻唱', '伴奏', 'cover', 'live', '现场', 'remix', 'dj',
+                  '铃声', '串烧', '合集', '慢摇', '钢琴版', '钢琴曲',
+                  '加速版', '慢速版', '剪辑版', '片段', '纯音乐', '女版',
+                  '男版', '儿歌版', '抖音版', '游戏带', '口琴', '电音版',
+                  '变速', '国语版', '粤语版', 'chunk', 'pop beat')
 
 def _relevance_score(song_info, keyword, source):
-    name = _clean_text(getattr(song_info, 'song_name', '')).lower()
-    singers = _clean_text(getattr(song_info, 'singers', '')).lower()
-    album = _clean_text(getattr(song_info, 'album', '')).lower()
-    kw = keyword.strip().lower()
+    name_raw = _clean_text(getattr(song_info, 'song_name', ''))
+    name = _norm_text(name_raw)
+    core = _name_core(name_raw)
+    singers = _norm_text(getattr(song_info, 'singers', ''))
+    album = _norm_text(getattr(song_info, 'album', ''))
+    kw_raw = keyword.strip().lower().translate(_TRAD2SIMP)
+    kw = _norm_text(keyword)
+    tokens = [t for t in (_norm_text(x) for x in re.split(r'[\s+]+', kw_raw)) if t]
+    if not tokens:
+        tokens = [kw] if kw else []
     score = SOURCE_RELIABILITY.get(source, 0)
-    if kw in {'热门歌曲', '抖音热歌', '流行歌曲', '经典老歌', '怀旧金曲'} and name == kw:
-        score -= 90  # 歌名就叫"热门歌曲"的多为蹭热度垃圾
-    elif name == kw: score += 120
-    elif name.startswith(kw): score += 70
-    elif kw in name: score += 45
-    if singers == kw: score += 60
-    elif kw in singers and name != kw: score += 35
-    if getattr(song_info, 'cover_url', None): score += 4
-    if getattr(song_info, 'duration', None): score += 2
+    if kw in {'热门歌曲', '抖音热歌', '流行歌曲', '经典老歌', '怀旧金曲'} and core == kw:
+        score -= 90
+    name_hit = singer_hit = False
+    for tok in tokens:
+        if core == tok:
+            score += 320; name_hit = True
+        elif name == tok:
+            score += 300; name_hit = True
+        elif core.startswith(tok):
+            score += 150; name_hit = True
+        elif tok in core:
+            score += 110; name_hit = True
+        if singers == tok:
+            score += 260; singer_hit = True
+        elif tok in singers:
+            score += 150; singer_hit = True
+        elif tok in album:
+            score += 25
+    if name_hit and singer_hit:
+        score += 260  # 歌名+歌手双精确，原唱版本排最前
+    if len(tokens) > 1 and all(t in core or t in singers or t in album for t in tokens):
+        score += 120
+    if core and kw and core != kw and len(core) > len(kw):
+        score -= min(40, (len(core) - len(kw)) * 2)
+    if getattr(song_info, 'cover_url', None):
+        score += 4
     _dur = _duration_sec(song_info)
-    if _dur and _dur < 150: score -= 35  # 过短多为片段/蹭热度短歌
-    if _dur and _dur > 360: score -= 10
-    for w in ('翻唱', '伴奏', 'cover', 'live', '现场', 'remix', 'dj', '铃声', '串烧', '合集', '慢摇', '游戏带', '钢琴版'):
-        if w not in kw and (w in name or w in album): score -= 45
-    if source == 'FiveSingMusicClient': score -= 25
+    if _dur:
+        if 150 <= _dur <= 360:
+            score += 20
+        elif _dur < 120:
+            score -= 80
+        elif _dur > 420:
+            score -= 30
+    hay = name + album + singers
+    for w in _VERSION_WORDS:
+        if w not in kw and w in hay:
+            score -= 170
+    if '+' in name_raw and '+' not in keyword:
+        score -= 220  # 晴天+稻香 这类拼接串烧不是单曲原唱
+    if source == 'FiveSingMusicClient' and '翻唱' not in kw:
+        score -= 170  # 5sing 是翻唱源，未搜翻唱时原唱优先
+    if any(w in singers for w in ('未知', '群星', '抖音', '网红')):
+        score -= 60
     return score
 
 
@@ -1360,9 +1458,26 @@ def _cache_get(keyword, sources):
             return None
     if time.time() - ts > (20 if ttl <= DEGRADED_CACHE_TTL else 180):
         _cache_revalidate(keyword, sources, ts, payloads)
+    def _rescore(pl):
+        import types as _t
+        src = next((k for k, v in SUPPORTED_SOURCES.items()
+                    if v['short'] == pl.get('source')), 'KuwoMusicClient')
+        info = _t.SimpleNamespace(song_name=pl.get('song_name'),
+                                  singers=pl.get('singers'),
+                                  album=pl.get('album'),
+                                  cover_url=pl.get('cover_url'),
+                                  duration=pl.get('duration'))
+        return _relevance_score(info, keyword, src)
+    _seen_src = {}
+    def _eff(pl):
+        n = _seen_src.get(pl.get('source'), 0)
+        _seen_src[pl.get('source')] = n + 1
+        return _rescore(pl) - n * 12
+    ranked = sorted(payloads, key=_eff, reverse=True)
     out = []
-    for pl in _interleave(payloads):
+    for pl in ranked:
         pl = dict(pl)
+        pl['score'] = _rescore(pl)
         pl['playable'] = True; pl['lazy'] = False; pl['pending'] = False
         pl['cover_url'] = _small_cover(pl.get('cover_url') or '')
         pl['cover_hd_url'] = pl.get('cover_hd_url') or _hd_cover(pl.get('cover_url') or '')
@@ -1725,7 +1840,7 @@ def _drain(buckets, cursors, source, seen, lock, emit, collect=None, keyword='',
             song_info = bucket[cursors[i]]
             cursors[i] += 1
             try:
-                if _is_junk(song_info):
+                if _is_junk(song_info, keyword):
                     continue
                 raw_ident = getattr(song_info, 'identifier', None)
                 # 按源隔离 id（不同源数字 id 可能撞车）；无 id 的不去重，
@@ -1755,7 +1870,7 @@ def _drain(buckets, cursors, source, seen, lock, emit, collect=None, keyword='',
                 token = REGISTRY.add(song_info, source)
                 payload = _track_payload(song_info, token)
                 if collect is not None:
-                    collect(token, payload, _relevance_score(song_info, keyword, source))
+                    collect(token, payload, _relevance_score(song_info, keyword, source) - min(cursors[i] - 1, 50) * 2)
                 else:
                     emit('result', payload)
                 emitted += 1
