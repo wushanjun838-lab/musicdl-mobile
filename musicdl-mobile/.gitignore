@@ -6,3 +6,4 @@ downloads/
 *.part
 .DS_Store
 .venv-slim/
+.search_cache.json
