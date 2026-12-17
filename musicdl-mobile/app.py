@@ -590,6 +590,71 @@ def _direct_resolve(entry, timeout=6):
         # 试听/死链：换一档再试
     return None
 
+# v28 补充源（2026-12-18 实测，见报告）：GD音乐台 music-api.gdstudio.xyz
+# 仅作兜底/加速，不替代现有源。实测：joox 搜「晴天」首条原唱、url br=128
+# 解析 0.36-0.62s、206 完整 mp3 4.12MB（现版 musicdl JOOX 走 GD 要 br=999
+# 无损，大文件被格式过滤，是 JOOX 几乎不出结果的主因）；netease url br=320
+# 完整版（网易云官方 player/url 实测 code=404 无链接）。GD 有约 50 次/5 分钟
+# 限流（实测连续请求后返回空），故：只在现有解析失败/JOOX 时用、429 后
+# 全局冷却 5 分钟、失败一律回退原有解析，绝不堵搜索流水线。
+_GD_COOLDOWN_UNTIL = [0.0]
+_GD_SEM = threading.Semaphore(3)
+
+def _gd_url(source, rid, br, timeout):
+    if time.time() < _GD_COOLDOWN_UNTIL[0] or timeout < 0.8:
+        return None
+    if not _GD_SEM.acquire(timeout=timeout):
+        return None
+    try:
+        r = _HTTP.get('https://music-api.gdstudio.xyz/api.php',
+                      params={'types': 'url', 'source': source, 'id': rid, 'br': br},
+                      headers={'User-Agent': 'Mozilla/5.0',
+                               'Referer': 'https://music.gdstudio.xyz/'},
+                      timeout=max(0.8, timeout), verify=False)
+        if r.status_code == 429:
+            _GD_COOLDOWN_UNTIL[0] = time.time() + 300
+            return None
+        data = r.json()
+        url2 = data.get('url') if isinstance(data, dict) else ''
+        return url2 if isinstance(url2, str) and url2.startswith('http') else None
+    except Exception:
+        return None
+    finally:
+        _GD_SEM.release()
+
+def _gd_resolve(entry, timeout=4):
+    """GD 兜底解析：JOOX（br=128 mp3 秒播）/ 网易云（海棠失败时）。
+    拿到链接后与直连源一样严格探活（206+格式+完整大小+尾部）。"""
+    import copy as _copy
+    song = entry['song_info']; source = entry['source']
+    gd_source = {'JooxMusicClient': 'joox', 'NeteaseMusicClient': 'netease'}.get(source)
+    if not gd_source:
+        return None
+    sr = (getattr(song, 'raw_data', None) or {}).get('search') or {}
+    rid = str(sr.get('id') or getattr(song, 'identifier', '') or '')
+    if not rid:
+        return None
+    deadline = time.time() + timeout
+    for br in (128, 320):
+        remain = deadline - time.time()
+        if remain < 1.2:
+            break
+        url2 = _gd_url(gd_source, rid, br, min(remain, 2.0))
+        if not url2:
+            continue
+        ok, total, fmt = _probe_audio(url2)
+        if ok and not _is_preview(song, total):
+            resolved = _copy.copy(song)
+            resolved.download_url = url2
+            resolved.ext = fmt or 'mp3'
+            resolved.download_url_status = {'ok': True, 'gd': True}
+            resolved.file_size = f"{total / 1048576:.2f} MB"
+            entry['fmt'] = fmt
+            entry['verified_at'] = time.time()
+            return resolved
+    return None
+
+
 def _resolve_track(entry, timeout=8, fast=False):
     """解析播放直链。fast=True（搜索验证阶段）：直连源只走直连，
     失败立刻放弃，绝不用官方解析的十几秒堵住验证流水线；
@@ -607,6 +672,13 @@ def _resolve_track(entry, timeout=8, fast=False):
         if direct is not None:
             entry['song_info'] = direct
             return direct
+        # v28: JOOX 先走 GD br=128（实测解析 0.4s 级完整 mp3），
+        # 网易云海棠失败时 GD 兜底；失败回退下面原有解析，不放松验证。
+        if source in ('JooxMusicClient', 'NeteaseMusicClient'):
+            gd = _gd_resolve(entry, timeout=min(timeout, 4.0))
+            if gd is not None:
+                entry['song_info'] = gd
+                return gd
         if fast and source in DIRECT_SOURCES:
             return song
         remain = timeout - (time.time() - started)
@@ -860,12 +932,207 @@ def _small_cover(url):
     return url
 
 
+def _hd_cover(url):
+    """v28 高清封面变换（实测：网易云 param=800y800→800x800、酷我 /500/
+    →500x500、QQ R800x800→800x800、JOOX /500→500x500）。列表仍用小图
+    cover_url 秒开，播放页用 cover_hd_url / /api/cover/<token>?hd=1。"""
+    if not url or not url.startswith('http'):
+        return url or ''
+    if 'music.126.net' in url:
+        url = re.sub(r'param=\d+y\d+', 'param=800y800', url)
+        if 'param=' not in url:
+            url += ('&' if '?' in url else '?') + 'param=800y800'
+        return url
+    if 'kuwo.cn' in url:
+        return re.sub(r'/albumcover/\d+/', '/albumcover/500/', url)
+    if 'y.gtimg.cn' in url:
+        return re.sub(r'R\d+x\d+', 'R800x800', url)
+    if 'joox.com' in url:
+        return re.sub(r'/\d+$', '/500', url)
+    return url
+
+
+# v28 QQ 音乐公开搜索补封面/歌词（实测：搜「晴天 周杰伦」1.58s 首条原唱、
+# 封面 R300/R500/R800 均 200、歌词接口 1388 字符同步歌词；QQ 播放 vkey
+# 实测 purl 为空=会员墙，不用作播放源，只补元数据）。结果按歌名+歌手缓存，
+# 失败保持原样不影响上屏。5sing 等无封面源靠它补齐（晴天基线 7/10）。
+_QQ_CACHE = {}
+_QQ_CACHE_LOCK = threading.Lock()
+
+def _qq_lookup(song_name, singers, timeout=3.0):
+    name = _clean_text(song_name)
+    singer = re.split(r'[/、&]', _clean_text(singers))[0].strip()
+    if not name:
+        return None
+    key = (name.lower(), singer.lower())
+    with _QQ_CACHE_LOCK:
+        hit = _QQ_CACHE.get(key)
+    if hit is not None:
+        return hit or None
+    result = None
+    try:
+        r = _HTTP.get('https://c.y.qq.com/soso/fcgi-bin/client_search_cp',
+                      params={'w': f'{name} {singer}'.strip(), 'format': 'json',
+                              'p': 1, 'n': 5, 'cr': 1, 'g_tk': 5381},
+                      headers={'User-Agent': 'Mozilla/5.0',
+                               'Referer': 'https://y.qq.com/'},
+                      timeout=timeout, verify=False)
+        lst = (((r.json().get('data') or {}).get('song') or {}).get('list')) or []
+        best, best_score = None, -1
+        for item in lst:
+            iname = _clean_text(item.get('songname'))
+            isingers = ' '.join(_clean_text(s_.get('name'))
+                                 for s_ in item.get('singer') or [])
+            score = 0
+            if iname.lower() == name.lower():
+                score += 100
+            elif name.lower() in iname.lower():
+                score += 40
+            if singer and singer.lower() in isingers.lower():
+                score += 50
+            if item.get('albummid'):
+                score += 5
+            if score > best_score:
+                best, best_score = item, score
+        if best is not None and best_score >= 90:
+            alb_mid = best.get('albummid') or ''
+            result = {
+                'songmid': best.get('songmid') or '',
+                'cover_url': (f'https://y.gtimg.cn/music/photo_new/T002R300x300M000{alb_mid}.jpg'
+                              if alb_mid else ''),
+                'cover_hd_url': (f'https://y.gtimg.cn/music/photo_new/T002R800x800M000{alb_mid}.jpg'
+                                 if alb_mid else ''),
+            }
+    except Exception:
+        result = None
+    with _QQ_CACHE_LOCK:
+        if len(_QQ_CACHE) > 512:
+            _QQ_CACHE.clear()
+        _QQ_CACHE[key] = result or {}
+    return result
+
+
+def _fill_cover(song_info):
+    """无封面曲目（5sing 等）上屏前用 QQ 公开搜索补封面，失败保持为空。"""
+    if getattr(song_info, 'cover_url', None):
+        return
+    hit = _qq_lookup(getattr(song_info, 'song_name', ''),
+                     getattr(song_info, 'singers', ''))
+    if hit and hit.get('cover_url'):
+        song_info.cover_url = hit['cover_url']
+        song_info.cover_hd_url = hit['cover_hd_url']
+
+
+# v28 歌词链：此前直连源（酷我/波点/网易云）解析不带歌词，/api/lyric
+# 基本返回空。实测可用公开接口：网易云官方歌词（按 id，1471 字符）、
+# QQ 歌词（按 songmid，1388 字符）、LRCLIB（lrclib.net 免费 API，
+# 晴天/发如雪/夜曲/稻香/起风了 5/5 有同步歌词，0.44-0.71s）。
+# 三路并行取最优（网易云>QQ>LRCLIB），按歌名+歌手缓存，失败返回空不报错。
+_LYRIC_CACHE = {}
+_LYRIC_CACHE_LOCK = threading.Lock()
+
+def _lyric_netease(rid, timeout=3.0):
+    r = _HTTP.get('https://music.163.com/api/song/lyric',
+                  params={'id': rid, 'lv': 1, 'kv': 1, 'tv': -1},
+                  headers={'User-Agent': 'Mozilla/5.0',
+                           'Referer': 'https://music.163.com/'},
+                  timeout=timeout, verify=False)
+    return ((r.json().get('lrc') or {}).get('lyric') or '').strip()
+
+def _lyric_qq(song_name, singers, timeout=3.0):
+    hit = _qq_lookup(song_name, singers, timeout=timeout)
+    if not hit or not hit.get('songmid'):
+        return ''
+    r = _HTTP.get('https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg',
+                  params={'songmid': hit['songmid'], 'format': 'json',
+                          'nobase64': 1, 'g_tk': 5381},
+                  headers={'User-Agent': 'Mozilla/5.0',
+                           'Referer': 'https://y.qq.com/'},
+                  timeout=timeout, verify=False)
+    return (r.json().get('lyric') or '').strip()
+
+def _lyric_lrclib(song_name, singers, duration_s=0, timeout=3.0):
+    singer = re.split(r'[/、&]', _clean_text(singers))[0].strip()
+    r = _HTTP.get('https://lrclib.net/api/search',
+                  params={'track_name': _clean_text(song_name),
+                          'artist_name': singer},
+                  headers={'User-Agent': 'musicdl-mobile v28 (personal use)'},
+                  timeout=timeout, verify=False)
+    rows = r.json() if r.status_code == 200 else []
+    best, best_score = '', -1
+    for row in rows if isinstance(rows, list) else []:
+        synced = (row.get('syncedLyrics') or '').strip()
+        if len(synced) < 100:
+            continue
+        score = len(synced)
+        if duration_s and row.get('duration'):
+            diff = abs(float(row['duration']) - float(duration_s))
+            score += 5000 if diff <= 3 else -int(diff) * 10
+        if _clean_text(row.get('trackName')).lower() == _clean_text(song_name).lower():
+            score += 2000
+        if score > best_score:
+            best, best_score = synced, score
+    return best
+
+def _fetch_lyric(entry, timeout=6.0):
+    song = entry['song_info']
+    existing = (getattr(song, 'lyric', '') or '').strip()
+    if len(existing) > 50 and existing != 'NULL':
+        return existing
+    name = _clean_text(getattr(song, 'song_name', ''))
+    singers = _clean_text(getattr(song, 'singers', ''))
+    key = (name.lower(), singers.lower())
+    with _LYRIC_CACHE_LOCK:
+        hit = _LYRIC_CACHE.get(key)
+    if hit is not None:
+        if hit:
+            song.lyric = hit
+        return hit
+    results = {}
+    def run(tag, fn):
+        try:
+            results[tag] = fn() or ''
+        except Exception:
+            results[tag] = ''
+    threads = []
+    if entry.get('source') == 'NeteaseMusicClient':
+        sr = (getattr(song, 'raw_data', None) or {}).get('search') or {}
+        rid = str(sr.get('id') or getattr(song, 'identifier', '') or '')
+        if rid.isdigit():
+            threads.append(threading.Thread(
+                target=run, args=('netease', lambda: _lyric_netease(rid)), daemon=True))
+    threads.append(threading.Thread(
+        target=run, args=('qq', lambda: _lyric_qq(name, singers)), daemon=True))
+    threads.append(threading.Thread(
+        target=run, args=('lrclib', lambda: _lyric_lrclib(
+            name, singers, _duration_sec(song))), daemon=True))
+    for t in threads:
+        t.start()
+    deadline = time.time() + timeout
+    for t in threads:
+        t.join(max(0.1, deadline - time.time()))
+    lyric = ''
+    for tag in ('netease', 'qq', 'lrclib'):
+        cand = (results.get(tag) or '').strip()
+        if len(cand) > 50 and '[' in cand:
+            lyric = cand
+            break
+    with _LYRIC_CACHE_LOCK:
+        if len(_LYRIC_CACHE) > 512:
+            _LYRIC_CACHE.clear()
+        _LYRIC_CACHE[key] = lyric
+    if lyric:
+        song.lyric = lyric
+    return lyric
+
+
 def _track_payload(song_info, token):
     '''Serialize a SongInfo into the minimal JSON the frontend needs.'''
     def s(v):
         return '' if v is None else str(v)
     ext = s(song_info.ext).lower().lstrip('.')
     cover = _small_cover(s(song_info.cover_url))
+    cover_hd = s(getattr(song_info, 'cover_hd_url', '')) or _hd_cover(s(song_info.cover_url))
     return {
         'token': token,
         'source': SUPPORTED_SOURCES.get(s(song_info.source), {}).get('short', s(song_info.source)),
@@ -877,6 +1144,7 @@ def _track_payload(song_info, token):
         'file_size': s(song_info.file_size),
         'duration': s(song_info.duration),
         'cover_url': cover,
+        'cover_hd_url': cover_hd,
         'cover_api': f'/api/cover/{token}',
         'has_lyric': bool(getattr(song_info, 'lyric', None)),
         'lossless': ext in {'flac', 'wav', 'ape', 'alac'},
@@ -1056,6 +1324,7 @@ def _cache_get(keyword, sources):
         pl = dict(pl)
         pl['playable'] = True; pl['lazy'] = False; pl['pending'] = False
         pl['cover_url'] = _small_cover(pl.get('cover_url') or '')
+        pl['cover_hd_url'] = pl.get('cover_hd_url') or _hd_cover(pl.get('cover_url') or '')
         if pl.get('token'):
             pl['cover_api'] = f"/api/cover/{pl['token']}"
         out.append(pl)
@@ -1276,6 +1545,10 @@ def _search_stream_live(keyword, sources, max_playable=None):
                       f'{time.time()-_vt:.2f}s 累计 {time.time()-started:.2f}s', flush=True)
             if ok:
                 payload = dict(payload)
+                try:
+                    _fill_cover(entry['song_info'])  # v28 无封面源补封面
+                except Exception:
+                    pass
                 try:
                     payload.update(_track_payload(entry['song_info'], token))
                 except Exception:
@@ -1596,10 +1869,11 @@ _COVER_NEG={}
 _COVER_LOCK=threading.Lock()
 _COVER_SEM=threading.Semaphore(6)
 
-def _fetch_cover(url):
+def _fetch_cover(url, hd=False):
     """小图封面：连接池复用、3 秒快速失败不重试、成功缓存一周、
-    失败负缓存 60 秒。旧版重试 2 次 x (5+10)s，坏封面能拖 30 秒。"""
-    url=_small_cover(url)
+    失败负缓存 60 秒。旧版重试 2 次 x (5+10)s，坏封面能拖 30 秒。
+    hd=True 时拉高清图（播放页），不做小图变换。"""
+    url=_hd_cover(url) if hd else _small_cover(url)
     with _COVER_LOCK:
         hit=_COVER_CACHE.get(url)
         neg=_COVER_NEG.get(url,0)
@@ -1947,7 +2221,12 @@ def api_cover(token):
         return _mock_cover_svg()
     if not isinstance(url, str) or not url.startswith('http'):
         return '', 404
-    hit = _fetch_cover(url)
+    hd = request.args.get('hd') == '1'
+    if hd:
+        url = getattr(entry['song_info'], 'cover_hd_url', None) or url
+    hit = _fetch_cover(url, hd=hd)
+    if not hit and hd:
+        hit = _fetch_cover(url)  # 高清拉不到回退小图，绝不给空图
     if not hit:
         return '', 404
     return Response(hit[0], headers={
@@ -1960,8 +2239,15 @@ def api_lyric(token):
     entry = REGISTRY.get(token)
     if not entry:
         return jsonify({'lyric': ''})
-    song = _resolve_track(entry)
-    return jsonify({'lyric': getattr(song, 'lyric', '') or ''})
+    # v28 歌词链优先（网易云官方/QQ/LRCLIB 并行），不再先触发慢解析；
+    # 链上没有且曲目未解析时，才走原有解析兜底拿歌词。
+    lyric = _fetch_lyric(entry)
+    if not lyric and _is_lazy(entry['song_info']):
+        song = _resolve_track(entry)
+        lyric = (getattr(song, 'lyric', '') or '').strip()
+        if lyric == 'NULL':
+            lyric = ''
+    return jsonify({'lyric': lyric})
 
 
 @app.route('/api/download', methods=['POST'])
