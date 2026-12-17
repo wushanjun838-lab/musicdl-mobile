@@ -453,7 +453,7 @@ def _probe_audio(url, headers=None, cookies=None, strict=True, deadline=None):
         if _remain < 0.6:
             return False, 0, ''
         status, resp_headers, chunk = _probe_range(
-            url, headers, cookies, 'bytes=0-8191', timeout=max(0.8, min(2.0, _remain)))
+            url, headers, cookies, 'bytes=0-2047', timeout=max(0.8, min(1.5, _remain)))
         if strict and status != 206:
             return False, 0, ''
         if status not in (200, 206):
@@ -477,13 +477,13 @@ def _probe_audio(url, headers=None, cookies=None, strict=True, deadline=None):
             if total <= 0:
                 return False, 0, fmt
             # 尾部探活：完整文件可达，不是只有试听片段/截断文件
-            tail_start = max(0, total - 4096)
+            tail_start = max(0, total - 1024)
             _remain = (deadline - time.time()) if deadline else 2.0
             if _remain < 0.4:
                 return False, total, fmt
             status2, _h2, chunk2 = _probe_range(
                 url, headers, cookies, f'bytes={tail_start}-',
-                timeout=max(0.8, min(2.0, _remain)))
+                timeout=max(0.8, min(1.5, _remain)))
             if status2 != 206 or len(chunk2) < 512:
                 return False, total, fmt
         return True, total, fmt
@@ -517,7 +517,7 @@ def _is_preview(song, total=None):
 
 # 直连解析接口并发限流：此前 8 个验证线程同时打解析接口会互相拖慢到
 # 全部超时（首批 17 秒才出、酷我整源被拖没），限到 6 并发 + 超时重试一次。
-_DIRECT_SEM = threading.Semaphore(6)
+_DIRECT_SEM = threading.Semaphore(4)  # v31 实测海棠10并发全超时，限4并发保单发成功率
 DIRECT_SOURCES = ('KuwoMusicClient', 'BodianMusicClient', 'NeteaseMusicClient')
 
 _RESOLVE_CACHE = {}   # (kind,rid) -> (ts, url, total, fmt) 已严格探活
@@ -578,7 +578,7 @@ def _direct_resolve(entry, timeout=6):
         remain = deadline - time.time()
         if remain < 1.5:
             break
-        url2 = _haitang_url(kind, rid, level, min(remain, 1.8))
+        url2 = _haitang_url(kind, rid, level, min(remain, 2.5))
         if not url2:
             continue
         ok, total, fmt = _probe_audio(url2, deadline=deadline)
@@ -606,7 +606,7 @@ def _direct_resolve(entry, timeout=6):
 # 限流（实测连续请求后返回空），故：只在现有解析失败/JOOX 时用、429 后
 # 全局冷却 5 分钟、失败一律回退原有解析，绝不堵搜索流水线。
 _GD_COOLDOWN_UNTIL = [0.0]
-_GD_SEM = threading.Semaphore(4)
+_GD_SEM = threading.Semaphore(6)
 
 def _gd_url(source, rid, br, timeout):
     if time.time() < _GD_COOLDOWN_UNTIL[0] or timeout < 0.8:
@@ -676,10 +676,33 @@ def _resolve_track(entry, timeout=8, fast=False):
             return song
         source = entry['source']
         started = time.time()
-        direct = _direct_resolve(entry, timeout=min(timeout, 5.0))
-        if direct is not None:
-            entry['song_info'] = direct
-            return direct
+        if source == 'NeteaseMusicClient':
+            # v31 网易云竞速：海棠 vs GD音乐台并行，谁先严格探活通过用谁，
+            # 单源超时不再串行等（实测本地 GD 0.81s / 海棠 1.31s）
+            race = {}
+            def _race(name, fn):
+                try:
+                    r = fn()
+                    if r is not None and 'song' not in race:
+                        race['song'] = r
+                except Exception:
+                    pass
+            ts = [threading.Thread(target=_race, args=('direct',
+                    lambda: _direct_resolve(entry, timeout=min(timeout, 4.0))), daemon=True),
+                  threading.Thread(target=_race, args=('gd',
+                    lambda: _gd_resolve(entry, timeout=min(timeout, 4.0))), daemon=True)]
+            for t in ts: t.start()
+            deadline = time.time() + min(timeout, 4.5)
+            while time.time() < deadline and 'song' not in race and any(t.is_alive() for t in ts):
+                time.sleep(0.03)
+            if 'song' in race:
+                entry['song_info'] = race['song']
+                return race['song']
+        else:
+            direct = _direct_resolve(entry, timeout=min(timeout, 5.0))
+            if direct is not None:
+                entry['song_info'] = direct
+                return direct
         # v28: JOOX 先走 GD br=128（实测解析 0.4s 级完整 mp3），
         # 网易云海棠失败时 GD 兜底；失败回退下面原有解析，不放松验证。
         if source in ('JooxMusicClient', 'NeteaseMusicClient'):
@@ -1119,7 +1142,7 @@ def _qq_lookup(song_name, singers, timeout=3.0):
     return result
 
 
-def _fill_cover(song_info, timeout=0.9):
+def _fill_cover(song_info, timeout=0.4):
     """无封面曲目用 QQ 公开搜索补封面。v29: 超时压到 0.9s，
     补封面绝不堵首批上屏（旧版同步等 3s 是冷搜首首慢的主因之一）。"""
     if getattr(song_info, 'cover_url', None):
@@ -1825,7 +1848,7 @@ def _safe_search(client, keyword, url, bucket, progress):
         # 注意：musicdl 各具体源的 _search 签名只有 progress，没有 progress_id
         # （只有基类有），多传会 TypeError 并被吞掉，导致所有源恒为 0 条。
         client._search(keyword=keyword, search_url=url,
-                        request_overrides={'timeout': (2, 3.5)},
+                        request_overrides={'timeout': (1.5, 2.5)},
                         song_infos=bucket, progress=progress)
     except Exception as err:
         print(f'[search] {getattr(client, "source", "?")} _search failed: '
@@ -2518,7 +2541,7 @@ if __name__ == '__main__':
             for sid in defaults:
                 try:MANAGER.client(sid)
                 except Exception:pass
-            for kw in ('晴天','周杰伦','热门歌曲','抖音热歌','经典老歌'):
+            for kw in ('晴天','周杰伦','热门歌曲','抖音热歌','经典老歌','陈奕迅','林俊杰','薛之谦'):
                 _warm_one(kw,defaults,20)
             while True:
                 time.sleep(900)
