@@ -38,7 +38,7 @@ from flask import Flask, request, Response, jsonify, send_from_directory, stream
 # 单发海棠解析实测 1.1s、复用连接 0.37s，是秒搜秒播的主要差距之一。
 _HTTP = requests.Session()
 try:
-    _adapter = requests.adapters.HTTPAdapter(pool_connections=32, pool_maxsize=64, max_retries=0)
+    _adapter = requests.adapters.HTTPAdapter(pool_connections=32, pool_maxsize=96, max_retries=0)
     _HTTP.mount('http://', _adapter)
     _HTTP.mount('https://', _adapter)
 except Exception:
@@ -409,7 +409,7 @@ def _duration_sec(song):
 # 部分浏览器解不了，是"显示了却播不了/转圈"的主因之一，一律不进列表，
 # 解析时优先要 mp3。加密格式（mgg/ncm 等）魔数不匹配也会被拒。
 PLAYABLE_FORMATS = {'mp3', 'm4a', 'aac', 'ogg'}
-_PROBE_SEM = threading.Semaphore(24)
+_PROBE_SEM = threading.Semaphore(32)
 
 def _audio_format(chunk):
     """按文件头魔数判真实格式，不信扩展名/Content-Type。"""
@@ -427,20 +427,20 @@ def _audio_format(chunk):
         return 'wav'
     return ''
 
-def _probe_range(url, headers, cookies, range_header):
+def _probe_range(url, headers, cookies, range_header, timeout=2.0):
     h = {'Range': range_header, 'User-Agent': 'Mozilla/5.0'}
     if headers:
         h.update({k: v for k, v in headers.items() if k.lower() not in ('range', 'host')})
     with _PROBE_SEM:
         r = _HTTP.get(url, headers=h, cookies=cookies or {},
-                      timeout=(2.0, 2.5), verify=False, stream=True)
+                      timeout=(min(1.5, timeout), max(0.4, timeout)), verify=False, stream=True)
         try:
             chunk = next(r.iter_content(8192), b'') or b''
             return r.status_code, dict(r.headers), chunk
         finally:
             r.close()
 
-def _probe_audio(url, headers=None, cookies=None, strict=True):
+def _probe_audio(url, headers=None, cookies=None, strict=True, deadline=None):
     """逐首真拉音频验证可播，返回 (ok, total, fmt)。
     strict（上屏前必须过）：Range 请求必须回 206、总大小已知、
     文件头是浏览器可解码格式、且文件尾部 Range 也能拉到
@@ -449,7 +449,11 @@ def _probe_audio(url, headers=None, cookies=None, strict=True):
     if not isinstance(url, str) or not url.startswith('http'):
         return False, 0, ''
     try:
-        status, resp_headers, chunk = _probe_range(url, headers, cookies, 'bytes=0-8191')
+        _remain = (deadline - time.time()) if deadline else 4.0
+        if _remain < 0.6:
+            return False, 0, ''
+        status, resp_headers, chunk = _probe_range(
+            url, headers, cookies, 'bytes=0-8191', timeout=max(0.8, min(2.0, _remain)))
         if strict and status != 206:
             return False, 0, ''
         if status not in (200, 206):
@@ -474,8 +478,12 @@ def _probe_audio(url, headers=None, cookies=None, strict=True):
                 return False, 0, fmt
             # 尾部探活：完整文件可达，不是只有试听片段/截断文件
             tail_start = max(0, total - 4096)
+            _remain = (deadline - time.time()) if deadline else 2.0
+            if _remain < 0.4:
+                return False, total, fmt
             status2, _h2, chunk2 = _probe_range(
-                url, headers, cookies, f'bytes={tail_start}-')
+                url, headers, cookies, f'bytes={tail_start}-',
+                timeout=max(0.8, min(2.0, _remain)))
             if status2 != 206 or len(chunk2) < 512:
                 return False, total, fmt
         return True, total, fmt
@@ -509,7 +517,7 @@ def _is_preview(song, total=None):
 
 # 直连解析接口并发限流：此前 8 个验证线程同时打解析接口会互相拖慢到
 # 全部超时（首批 17 秒才出、酷我整源被拖没），限到 6 并发 + 超时重试一次。
-_DIRECT_SEM = threading.Semaphore(5)
+_DIRECT_SEM = threading.Semaphore(6)
 DIRECT_SOURCES = ('KuwoMusicClient', 'BodianMusicClient', 'NeteaseMusicClient')
 
 _RESOLVE_CACHE = {}   # (kind,rid) -> (ts, url, total, fmt) 已严格探活
@@ -570,10 +578,10 @@ def _direct_resolve(entry, timeout=6):
         remain = deadline - time.time()
         if remain < 1.5:
             break
-        url2 = _haitang_url(kind, rid, level, min(remain, 2.0))
+        url2 = _haitang_url(kind, rid, level, min(remain, 1.8))
         if not url2:
             continue
-        ok, total, fmt = _probe_audio(url2)
+        ok, total, fmt = _probe_audio(url2, deadline=deadline)
         if ok and not _is_preview(song, total):
             resolved = _copy.copy(song)
             resolved.download_url = url2
@@ -598,7 +606,7 @@ def _direct_resolve(entry, timeout=6):
 # 限流（实测连续请求后返回空），故：只在现有解析失败/JOOX 时用、429 后
 # 全局冷却 5 分钟、失败一律回退原有解析，绝不堵搜索流水线。
 _GD_COOLDOWN_UNTIL = [0.0]
-_GD_SEM = threading.Semaphore(3)
+_GD_SEM = threading.Semaphore(4)
 
 def _gd_url(source, rid, br, timeout):
     if time.time() < _GD_COOLDOWN_UNTIL[0] or timeout < 0.8:
@@ -639,10 +647,10 @@ def _gd_resolve(entry, timeout=4):
         remain = deadline - time.time()
         if remain < 1.2:
             break
-        url2 = _gd_url(gd_source, rid, br, min(remain, 2.0))
+        url2 = _gd_url(gd_source, rid, br, min(remain, 1.8))
         if not url2:
             continue
-        ok, total, fmt = _probe_audio(url2)
+        ok, total, fmt = _probe_audio(url2, deadline=deadline)
         if ok and not _is_preview(song, total):
             resolved = _copy.copy(song)
             resolved.download_url = url2
@@ -799,12 +807,12 @@ SOURCE_RELIABILITY = {
     'MiguMusicClient': -20, 'KugouMusicClient': -20, 'SodaMusicClient': -20,
 }
 # v26 扩量：最多验证出 80 首可播、尝试 240 首，12 个验证线程流式上屏。
-VERIFY_WORKERS = int(os.environ.get('MUSICDL_VERIFY_WORKERS', '5'))  # 直连快车道
-SLOW_VERIFY_WORKERS = int(os.environ.get('MUSICDL_SLOW_VERIFY_WORKERS', '3'))  # JOOX/5sing 慢车道，不堵直连源
+VERIFY_WORKERS = int(os.environ.get('MUSICDL_VERIFY_WORKERS', '8'))  # 直连快车道
+SLOW_VERIFY_WORKERS = int(os.environ.get('MUSICDL_SLOW_VERIFY_WORKERS', '4'))  # JOOX/5sing 慢车道，不堵直连源
 VERIFY_MAX_PLAYABLE = int(os.environ.get('MUSICDL_VERIFY_MAX', '80'))
 VERIFY_MAX_ATTEMPTS = int(os.environ.get('MUSICDL_VERIFY_ATTEMPTS', '240'))
-RESOLVE_TIMEOUT = float(os.environ.get('MUSICDL_RESOLVE_TIMEOUT', '5'))
-SLOW_RESOLVE_TIMEOUT = float(os.environ.get('MUSICDL_SLOW_RESOLVE_TIMEOUT', '6'))
+RESOLVE_TIMEOUT = float(os.environ.get('MUSICDL_RESOLVE_TIMEOUT', '4'))
+SLOW_RESOLVE_TIMEOUT = float(os.environ.get('MUSICDL_SLOW_RESOLVE_TIMEOUT', '5'))
 
 # 硬垃圾：直接不进验证队列，不占名额、不上屏
 _JUNK_RE = re.compile(
@@ -866,7 +874,8 @@ def _verify_playable(entry, timeout=None):
     # 直连解析时刚严格探活过（30 秒内）就不重复拉
     if time.time() - entry.get('verified_at', 0) < 30 and entry.get('fmt'):
         return not _is_preview(song, None)
-    ok, total, fmt = _probe_audio(url, entry.get('headers'), entry.get('cookies'))
+    ok, total, fmt = _probe_audio(url, entry.get('headers'), entry.get('cookies'),
+                                  deadline=time.time() + (timeout or RESOLVE_TIMEOUT))
     if not ok or _is_preview(song, total):
         return False
     song.ext = fmt or song.ext
@@ -1012,12 +1021,13 @@ def _qq_lookup(song_name, singers, timeout=3.0):
     return result
 
 
-def _fill_cover(song_info):
-    """无封面曲目（5sing 等）上屏前用 QQ 公开搜索补封面，失败保持为空。"""
+def _fill_cover(song_info, timeout=0.9):
+    """无封面曲目用 QQ 公开搜索补封面。v29: 超时压到 0.9s，
+    补封面绝不堵首批上屏（旧版同步等 3s 是冷搜首首慢的主因之一）。"""
     if getattr(song_info, 'cover_url', None):
         return
     hit = _qq_lookup(getattr(song_info, 'song_name', ''),
-                     getattr(song_info, 'singers', ''))
+                     getattr(song_info, 'singers', ''), timeout=timeout)
     if hit and hit.get('cover_url'):
         song_info.cover_url = hit['cover_url']
         song_info.cover_hd_url = hit['cover_hd_url']
@@ -1162,10 +1172,33 @@ def _track_payload(song_info, token):
 _SEARCH_CACHE = {}
 _SEARCH_CACHE_LOCK = threading.Lock()
 _CACHE_FILE = os.path.join(HERE, '.search_cache.json')
+# v29 缓存质量门：0 结果不缓存；单源/少源退化结果只给 45 秒短 TTL 且不落盘，
+# 避免某次上游抖动把「网易云消失」的退化结果缓存半小时（v28 实测）。
+DEGRADED_CACHE_TTL = 45
+def _cache_quality(payloads, sources):
+    """返回 (是否健康, 源分布 dict)。健康=条数>=10 且至少 3 个请求源有结果
+    且单源占比<=80%（只请求 1 个源时放宽）。"""
+    dist = {}
+    for pl in payloads or []:
+        dist[pl.get('source') or '?'] = dist.get(pl.get('source') or '?', 0) + 1
+    if not payloads:
+        return False, dist
+    if len(sources or []) <= 1:
+        return len(payloads) >= 3, dist
+    healthy = (len(payloads) >= 10 and len(dist) >= 3
+               and max(dist.values()) <= len(payloads) * 0.8)
+    return healthy, dist
+def _cache_entry(hit):
+    ts, payloads = hit[0], hit[1]
+    ttl = hit[2] if len(hit) > 2 else SEARCH_CACHE_TTL
+    return ts, payloads, ttl
 def _cache_persist():
     try:
         data = {}
-        for (kw, srcs), (ts, payloads) in list(_SEARCH_CACHE.items()):
+        for (kw, srcs), _hit in list(_SEARCH_CACHE.items()):
+            ts, payloads, ttl = _cache_entry(_hit)
+            if ttl <= DEGRADED_CACHE_TTL:
+                continue  # 退化缓存不落盘，重启后重新搜
             rows = []
             for pl in payloads:
                 e = REGISTRY.get(pl.get('token'))
@@ -1209,8 +1242,13 @@ def _cache_restore():
                     default_download_headers={}, default_download_cookies={})
                 r['token'] = REGISTRY.add(song, src, headers=headers, cookies=cookies)
                 payloads.append(r)
-            if payloads:
-                _SEARCH_CACHE[(kw, tuple(srcs.split(',')))] = (ts, payloads)
+            src_list = [x for x in srcs.split(',') if x]
+            healthy, dist = _cache_quality(payloads, src_list)
+            if payloads and healthy:
+                _SEARCH_CACHE[(kw, tuple(src_list))] = (ts, payloads, SEARCH_CACHE_TTL)
+            elif payloads:
+                print(f'[cache] restore 跳过退化缓存 {kw}: {len(payloads)} 首 {dist}',
+                      flush=True)
         print(f'[cache] restored {len(_SEARCH_CACHE)} queries', flush=True)
     except Exception as err:
         print(f'[cache] restore failed: {err}', file=sys.stderr, flush=True)
@@ -1242,8 +1280,9 @@ def _cache_revalidate(keyword, sources, ts, payloads):
             for t in ts_:t.join(timeout=6)
             kept=[alive[pl['token']] for pl in payloads if pl.get('token') in alive]
             print(f'[cache] revalidate {keyword}: {len(kept)}/{len(payloads)} alive',flush=True)
-            if len(kept)>=8 and time.time()-ts<900:
-                with _SEARCH_CACHE_LOCK:_SEARCH_CACHE[key]=(ts,kept)
+            healthy_kept, _dist = _cache_quality(kept, list(sources))
+            if healthy_kept and time.time()-ts<900:
+                with _SEARCH_CACHE_LOCK:_SEARCH_CACHE[key]=(ts,kept,SEARCH_CACHE_TTL)
                 return
             collected=[]
             for msg in _search_stream_live(keyword,list(sources),max_playable=32):
@@ -1256,7 +1295,7 @@ def _cache_revalidate(keyword, sources, ts, payloads):
                 _cache_put(keyword,list(sources),collected)
                 print(f'[cache] refreshed {keyword}: {len(collected)} 首',flush=True)
             elif kept:
-                with _SEARCH_CACHE_LOCK:_SEARCH_CACHE[key]=(ts,kept)
+                _cache_put(keyword,list(sources),kept)  # 退化只短 TTL，不覆盖成长期缓存
         except Exception as err:
             print(f'[cache] revalidate {keyword} 失败: {err}',file=sys.stderr,flush=True)
         finally:
@@ -1313,11 +1352,13 @@ def _cache_get(keyword, sources):
     key = (keyword.strip().lower(), tuple(sources))
     with _SEARCH_CACHE_LOCK:
         hit = _SEARCH_CACHE.get(key)
-        if not hit or time.time() - hit[0] >= SEARCH_CACHE_TTL:
+        if not hit:
+            return None
+        ts, payloads, ttl = _cache_entry(hit)
+        if time.time() - ts >= ttl or not payloads:
             _SEARCH_CACHE.pop(key, None)
             return None
-        ts, payloads = hit
-    if time.time() - ts > 180:
+    if time.time() - ts > (20 if ttl <= DEGRADED_CACHE_TTL else 180):
         _cache_revalidate(keyword, sources, ts, payloads)
     out = []
     for pl in _interleave(payloads):
@@ -1333,14 +1374,27 @@ def _cache_get(keyword, sources):
 
 def _cache_put(keyword, sources, payloads):
     if not payloads:
-        return
+        return False  # 0 结果绝不缓存
+    healthy, dist = _cache_quality(payloads, sources)
+    ttl = SEARCH_CACHE_TTL if healthy else DEGRADED_CACHE_TTL
     key = (keyword.strip().lower(), tuple(sources))
     with _SEARCH_CACHE_LOCK:
+        # 已有健康缓存时，退化结果不覆盖它
+        old = _SEARCH_CACHE.get(key)
+        if old and not healthy:
+            _ots, _op, _ottl = _cache_entry(old)
+            if _ottl > DEGRADED_CACHE_TTL and time.time() - _ots < _ottl:
+                print(f'[cache] {keyword} 退化结果 {dist} 不覆盖健康缓存', flush=True)
+                return False
         if len(_SEARCH_CACHE) > 64:
             oldest = min(_SEARCH_CACHE, key=lambda k: _SEARCH_CACHE[k][0])
             _SEARCH_CACHE.pop(oldest, None)
-        _SEARCH_CACHE[key] = (time.time(), payloads)
-    threading.Thread(target=_cache_persist, daemon=True).start()
+        _SEARCH_CACHE[key] = (time.time(), payloads, ttl)
+    print(f'[cache] put {keyword}: {len(payloads)} 首 {dist} '
+          f'{"健康" if healthy else "退化短TTL"}', flush=True)
+    if healthy:
+        threading.Thread(target=_cache_persist, daemon=True).start()
+    return healthy
 
 
 def search_stream(keyword, sources):
@@ -1370,7 +1424,7 @@ def search_stream(keyword, sources):
         yield from _search_stream_counted(keyword, sources, collected)
     finally:
         _ACTIVE_SEARCHES[0] -= 1
-    _cache_put(keyword, valid_sources, collected)
+        _cache_put(keyword, valid_sources, collected)
 
 
 def _search_stream_counted(keyword, sources, collected):
@@ -1577,7 +1631,7 @@ def _search_stream_live(keyword, sources, max_playable=None):
                         t = threading.Thread(target=_safe_search,
                             args=(client, query, url, buckets[i], progress), daemon=True)
                     else:
-                        t = threading.Timer(1.5 * i, _safe_search,
+                        t = threading.Timer(0.8 * i, _safe_search,
                             args=(client, query, url, buckets[i], progress))
                         t.daemon = True
                     t.start(); threads.append(t)
@@ -1656,7 +1710,7 @@ def _safe_search(client, keyword, url, bucket, progress):
         # 注意：musicdl 各具体源的 _search 签名只有 progress，没有 progress_id
         # （只有基类有），多传会 TypeError 并被吞掉，导致所有源恒为 0 条。
         client._search(keyword=keyword, search_url=url,
-                        request_overrides={'timeout': (3, 5)},
+                        request_overrides={'timeout': (2, 3.5)},
                         song_infos=bucket, progress=progress)
     except Exception as err:
         print(f'[search] {getattr(client, "source", "?")} _search failed: '
@@ -1789,7 +1843,7 @@ def run_download(download_id, token):
     if not entry:
         _set_dl(download_id, status='error', message='曲目已过期，请重新搜索')
         return
-    song = _resolve_track(entry)
+    song = _resolve_track(entry, timeout=6)
     url = getattr(song, 'download_url', None)
     if url == 'mock://tone':
         source = entry['source']
@@ -1867,44 +1921,63 @@ app = Flask(__name__, static_folder=None)
 _COVER_CACHE={}
 _COVER_NEG={}
 _COVER_LOCK=threading.Lock()
-_COVER_SEM=threading.Semaphore(6)
+_COVER_SEM=threading.Semaphore(8)
+_COVER_PREFETCH_SEM=threading.Semaphore(2)
 
-def _fetch_cover(url, hd=False):
-    """小图封面：连接池复用、3 秒快速失败不重试、成功缓存一周、
-    失败负缓存 60 秒。旧版重试 2 次 x (5+10)s，坏封面能拖 30 秒。
-    hd=True 时拉高清图（播放页），不做小图变换。"""
+def _fetch_cover(url, hd=False, prefetch=False):
+    """封面小图/高清：连接池复用、快速失败、成功缓存、失败负缓存 30 秒。
+    v29 修挂死：旧版信号量无超时排队，预取把 6 个名额占满后，
+    /api/cover 请求排队可达 20 秒以上。现在预取走独立小信号量且
+    抢不到就放弃，正式请求最多等 1.2 秒；单次拉取 (1.5,2.5) 超时、
+    流式限字节，坏源快速失败回 404 让前端用占位图。"""
     url=_hd_cover(url) if hd else _small_cover(url)
     with _COVER_LOCK:
         hit=_COVER_CACHE.get(url)
         neg=_COVER_NEG.get(url,0)
     if hit:
         return hit
-    if time.time()-neg<60:
+    if time.time()-neg<30:
+        return None
+    sem=_COVER_PREFETCH_SEM if prefetch else _COVER_SEM
+    if not sem.acquire(timeout=0 if prefetch else 1.2):
         return None
     try:
-        with _COVER_SEM:
-            up=_HTTP.get(url,headers={'User-Agent':'Mozilla/5.0','Referer':'https://www.kuwo.cn/'},
-                         timeout=(2,3),verify=False)
-        if up.ok and up.content and 'image' in up.headers.get('Content-Type','image'):
-            ct=up.headers.get('Content-Type','image/jpeg')
-            with _COVER_LOCK:
-                if len(_COVER_CACHE)>500:_COVER_CACHE.clear()
-                _COVER_CACHE[url]=(up.content,ct)
-            return up.content,ct
+        up=_HTTP.get(url,headers={'User-Agent':'Mozilla/5.0','Referer':'https://www.kuwo.cn/'},
+                     timeout=(1.5,2.5),verify=False,stream=True)
+        try:
+            if up.ok and 'image' in up.headers.get('Content-Type','image'):
+                cap=3*1024*1024 if hd else 1024*1024
+                body=b''
+                for chunk in up.iter_content(65536):
+                    body+=chunk
+                    if len(body)>cap:
+                        break
+                if body and len(body)<=cap:
+                    ct=up.headers.get('Content-Type','image/jpeg')
+                    with _COVER_LOCK:
+                        if len(_COVER_CACHE)>500:_COVER_CACHE.clear()
+                        _COVER_CACHE[url]=(body,ct)
+                    return body,ct
+        finally:
+            up.close()
     except Exception:
         pass
+    finally:
+        sem.release()
     with _COVER_LOCK:
-        _COVER_NEG[url]=time.time()
+        # 预取失败只负缓存 5 秒，别挡住用户正式拉图重试
+        _COVER_NEG[url]=time.time()-(25 if prefetch else 0)
     return None
 
 def _prefetch_cover(token):
-    """结果上屏后后台预取封面进服务端缓存，App 拉图时直接命中。"""
+    """结果上屏后后台预取封面进服务端缓存；抢不到名额直接放弃，
+    绝不和用户正式拉图抢连接。"""
     def work():
         entry=REGISTRY.get(token)
         if entry:
             url=getattr(entry['song_info'],'cover_url',None)
             if isinstance(url,str) and url.startswith('http'):
-                _fetch_cover(url)
+                _fetch_cover(url,prefetch=True)
     threading.Thread(target=work,daemon=True).start()
 requests.packages.urllib3.disable_warnings()
 
@@ -1974,7 +2047,8 @@ def service_worker():
 
 @app.route('/api/health')
 def api_health():
-    return jsonify({'ok': True, 'mock': MOCK_MODE, 'musicdl_repo': MUSICDL_REPO,
+    # health 免鉴权：只给状态，不泄露内部路径/目录结构
+    return jsonify({'ok': True, 'mock': MOCK_MODE,
                     'auth_required': bool(ACCESS_PASSWORD), 'sources': SOURCE_ORDER})
 
 
@@ -2137,24 +2211,13 @@ def api_stream(token):
                                         'Accept-Ranges': 'bytes',
                                         'Content-Length': str(len(data))})
     if not isinstance(url, str) or not url.startswith('http'):
-        if _refresh_entry(entry):
+        if _refresh_entry(entry, timeout=5):
             song = entry['song_info']
             url = getattr(song, 'download_url', None)
         if not isinstance(url, str) or not url.startswith('http'):
             return 'no audio url', 502
-    # 验证已超过 5 分钟的直链，播放前快速探活；死了就重新解析，
-    # 不把过期链接直接喂给播放器（此前"列表里有、点了播不了"主因）。
-    if time.time() - entry.get('verified_at', 0) > 600:
-        ok, total, fmt = _probe_audio(url, entry.get('headers'),
-                                      entry.get('cookies'), strict=False)
-        if ok and not _is_preview(song, total):
-            entry['verified_at'] = time.time()
-            entry['fmt'] = fmt or entry.get('fmt')
-        elif _refresh_entry(entry):
-            song = entry['song_info']
-            url = getattr(song, 'download_url', None)
-        else:
-            return 'audio expired', 502
+    # v29: 不再播放前额外探活（多一次往返是首字节尖峰来源之一）；
+    # 直接拉上游，失败才快速重解析重试，死链仍不会喂给播放器。
 
     range_header = request.headers.get('Range')
 
@@ -2164,17 +2227,25 @@ def api_stream(token):
             upstream_headers['Range'] = range_header
         return _HTTP.get(url, headers=upstream_headers,
                          cookies=entry['cookies'],
-                         stream=True, timeout=(3, 15), verify=False)
+                         stream=True, timeout=(2, 10), verify=False)
 
+    _fetch_t0 = time.time()
     try:
         up = fetch_upstream()
     except Exception:
         up = None
+    if up is None and time.time() - _fetch_t0 < 2.5:
+        # 瞬时网络抖动先同链接快速重试一次；已等超时则直接重解析，
+        # 不再同链接再等一轮（首字节尖峰主因）
+        try:
+            up = fetch_upstream()
+        except Exception:
+            up = None
     if up is None or up.status_code not in (200, 206):
         if up is not None:
             up.close()
         # 上游拒绝/过期：重新解析一次再重试，仍失败才报错给前端移除该行
-        if _refresh_entry(entry):
+        if _refresh_entry(entry, timeout=5):
             song = entry['song_info']
             url = getattr(song, 'download_url', None)
             try:
@@ -2200,7 +2271,7 @@ def api_stream(token):
 
     def generate():
         try:
-            for chunk in up.iter_content(chunk_size=64 * 1024):
+            for chunk in up.iter_content(chunk_size=16 * 1024):
                 if chunk:
                     yield chunk
         finally:
@@ -2314,7 +2385,7 @@ if __name__ == '__main__':
             try:
                 with _SEARCH_CACHE_LOCK:
                     hit=_SEARCH_CACHE.get((kw.strip().lower(),tuple(defaults)))
-                if hit and time.time()-hit[0]<900: return
+                if hit and time.time()-hit[0]<600 and (len(hit)<=2 or hit[2]>DEGRADED_CACHE_TTL): return
                 while _ACTIVE_SEARCHES[0]>0:
                     time.sleep(2)
                 collected=[]
@@ -2332,12 +2403,12 @@ if __name__ == '__main__':
             for sid in defaults:
                 try:MANAGER.client(sid)
                 except Exception:pass
-            for kw in ('热门歌曲','晴天','周杰伦','抖音热歌','经典老歌'):
-                _warm_one(kw,defaults,24)
+            for kw in ('晴天','周杰伦','热门歌曲','抖音热歌','经典老歌'):
+                _warm_one(kw,defaults,20)
             while True:
-                time.sleep(1200)
-                for kw in ('热门歌曲','晴天','周杰伦','抖音热歌','经典老歌'):
-                    _warm_one(kw,defaults,24)
+                time.sleep(900)
+                for kw in ('晴天','周杰伦','热门歌曲','抖音热歌','经典老歌'):
+                    _warm_one(kw,defaults,20)
         _cache_restore()
         threading.Thread(target=_prewarm,daemon=True).start()
     app.run(host=host, port=port, threaded=True, debug=False)
