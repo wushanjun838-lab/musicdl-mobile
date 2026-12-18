@@ -2179,14 +2179,27 @@ def _search_stream_live(keyword, sources, max_playable=None):
                                 args=(source, query, qi * 12)).start()
 
     total = 0
+    _retried_fast = False
+    _last_yield = time.time()
     try:
         while True:
             try:
                 msg = out.get(timeout=1)
             except queue.Empty:
+                # v38 冷搜首批慢时发心跳保活，避免代理/客户端把长连接
+                # 当挂死断开（用户表现为一直搜不出来）；8 秒仍 0 首
+                # 再补一轮快速元数据，不等整条流结束才有结果。
+                if total == 0 and not _retried_fast and time.time() - started > 8:
+                    _retried_fast = True
+                    print(f'[search] {keyword} 8s 无首批，补快速元数据', flush=True)
+                    _fast_metadata(keyword, collect)
+                if time.time() - _last_yield >= 2:
+                    _last_yield = time.time()
+                    yield ': ping\n\n'
                 if time.time() - started > 60:
                     break
                 continue
+            _last_yield = time.time()
             if msg is None:
                 break
             if msg.startswith('event: result'):
