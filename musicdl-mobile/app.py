@@ -2175,6 +2175,86 @@ def _search_stream_source(keyword, source):
            f'{json.dumps({"source": source, "count": len(payloads), "timed_out": False}, ensure_ascii=False)}\n\n')
     yield f'event: done\ndata: {{"count": {len(payloads)}}}\n\n'
 
+_ALL_META_CACHE = {}
+_ALL_SOURCES = [('KuwoMusicClient', 15), ('NeteaseMusicClient', 10),
+                ('JooxMusicClient', 0), ('QQMusicClient', -5),
+                ('KugouMusicClient', -10)]
+
+def _search_stream_all(keyword):
+    """v41 综合秒搜：五源并行拉元数据，谁先回来谁先上屏，合并去重；
+    不上屏前逐首验证（旧综合模式慢/压挂后端的主因），点开解析完整版、
+    失败跨源兜底。结果缓存 6 小时，重复搜秒出。"""
+    for source, _bonus in _ALL_SOURCES:
+        yield (f'event: source_start\ndata: '
+               f'{json.dumps({"source": source, "label": SUPPORTED_SOURCES[source]["label"]}, ensure_ascii=False)}\n\n')
+    key = keyword.strip().lower()
+    hit = _ALL_META_CACHE.get(key)
+    if hit and time.time() - hit[0] < 21600:
+        for payload in hit[1]:
+            yield f'event: result\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n'
+        yield f'event: done\ndata: {{"count": {len(hit[1])}}}\n\n'
+        return
+    import queue as _queue
+    batches = _queue.Queue()
+    def worker(source, bonus):
+        try:
+            songs = _source_metadata(keyword, source)
+        except Exception as err:
+            print(f'[all-search] {source} {keyword} 失败 {type(err).__name__}',
+                  file=sys.stderr, flush=True)
+            songs = []
+        batches.put((source, bonus, songs))
+    for source, bonus in _ALL_SOURCES:
+        threading.Thread(target=worker, args=(source, bonus), daemon=True).start()
+    seen, payloads, done_sources = set(), [], 0
+    consensus = {}
+    deadline = time.time() + 2.4  # 等齐五源算跨源共识，原唱多源共同出现排前
+    while done_sources < len(_ALL_SOURCES):
+        remain = deadline - time.time()
+        if remain <= 0:
+            break
+        try:
+            source, bonus, songs = batches.get(timeout=min(remain, 2))
+        except _queue.Empty:
+            yield ': heartbeat\n\n'
+            continue
+        done_sources += 1
+        batch = []
+        for i, song in enumerate(songs):
+            ck = (_name_core(song.song_name), _norm_text(song.singers))
+            consensus.setdefault(ck, set()).add(source)
+            dedup = (_norm_text(song.song_name), _norm_text(song.singers))
+            if dedup in seen or _is_junk(song, keyword):
+                continue
+            seen.add(dedup)
+            token = REGISTRY.add(song, source, headers={}, cookies={})
+            payload = _track_payload(song, token)
+            payload['playable'] = True
+            payload['pending'] = True
+            payload['lazy'] = False
+            payload['ext'] = payload.get('ext') or 'mp3'
+            score = _relevance_score(song, keyword, source) + bonus - min(i, 30)
+            if _name_core(song.song_name) == _norm_text(keyword):
+                score += 120  # 综合模式歌名全等优先，原唱不被翻唱埋掉
+            elif _norm_text(song.singers) == _norm_text(keyword):
+                score -= 200  # 歌手恰好同名（如歌手叫晴天）不是要找的歌
+            payload['score'] = score
+            payload['_ck'] = ck
+            batch.append(payload)
+        payloads.extend(batch)
+        yield (f'event: source_done\ndata: '
+               f'{json.dumps({"source": source, "count": len(batch), "timed_out": False}, ensure_ascii=False)}\n\n')
+    for payload in payloads:
+        payload['score'] += 70 * (len(consensus.get(payload.pop('_ck'), ())) - 1)
+    payloads.sort(key=lambda p: -p.get('score', 0))
+    for payload in payloads:
+        yield f'event: result\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n'
+    if payloads:
+        if len(_ALL_META_CACHE) > 64:
+            _ALL_META_CACHE.clear()
+        _ALL_META_CACHE[key] = (time.time(), payloads)
+    yield f'event: done\ndata: {{"count": {len(payloads)}}}\n\n'
+
 def _cross_source_fallback(entry):
     """点开解析失败时，跨源找同名+同歌手完整版顶替，保证能播。"""
     meta = entry.get('meta_song') or entry.get('song_info')
@@ -2871,8 +2951,8 @@ def api_search():
         if single:
             yield from _search_stream_source(keyword, single)
         else:
-            for msg in search_stream(keyword, sources):
-                yield msg
+            # v41 恢复综合：五源并行秒显合并，点开解析完整版
+            yield from _search_stream_all(keyword)
 
     return Response(generate(), mimetype='text/event-stream',
                     headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
