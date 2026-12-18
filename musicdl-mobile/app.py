@@ -783,44 +783,40 @@ def _resolve_track(entry, timeout=8, fast=False):
                 entry['song_info'] = lx
                 return lx
             return song  # v39 QQ 官方解析十几秒且多失败，直接跨源兜底更快
+        # v42 点播首字节：所有线路并行竞速、总时限封顶。旧版酷我串行
+        # 海棠(两档+探活)->洛雪，实测首字节 9-12s；网易云竞速失败后又
+        # 串行 GD 重来一遍。单首点击并行两线不会打爆上游（搜索验证
+        # 阶段 fast 仍走原路），谁先验真完整版用谁。
+        _race_fns = []
         if source == 'NeteaseMusicClient':
-            # v31 网易云竞速：海棠 vs GD音乐台并行，谁先严格探活通过用谁，
-            # 单源超时不再串行等（实测本地 GD 0.81s / 海棠 1.31s）
+            _race_fns = [lambda: _lx_resolve(entry, timeout=2.4),
+                         lambda: _gd_resolve(entry, timeout=2.4),
+                         lambda: _direct_resolve(entry, timeout=2.4)]
+        elif source in ('KuwoMusicClient', 'BodianMusicClient'):
+            _race_fns = [lambda: _direct_resolve(entry, timeout=2.4),
+                         lambda: _lx_resolve(entry, timeout=2.4)]
+        elif source == 'JooxMusicClient':
+            _race_fns = [lambda: _gd_resolve(entry, timeout=2.4)]
+        if _race_fns:
             race = {}
-            def _race(name, fn):
+            def _race(fn):
                 try:
                     r = fn()
                     if r is not None and 'song' not in race:
                         race['song'] = r
                 except Exception:
                     pass
-            ts = [threading.Thread(target=_race, args=('lx',
-                    lambda: _lx_resolve(entry, timeout=min(timeout, 2.8))), daemon=True),
-                  threading.Thread(target=_race, args=('gd',
-                    lambda: _gd_resolve(entry, timeout=min(timeout, 2.8))), daemon=True)]
+            ts = [threading.Thread(target=_race, args=(fn,), daemon=True)
+                  for fn in _race_fns]
             for t in ts: t.start()
-            deadline = time.time() + min(timeout, 3.0)
+            deadline = time.time() + min(timeout, 2.6)
             while time.time() < deadline and 'song' not in race and any(t.is_alive() for t in ts):
-                time.sleep(0.03)
+                time.sleep(0.02)
             if 'song' in race:
                 entry['song_info'] = race['song']
                 return race['song']
-        elif source in ('KuwoMusicClient', 'BodianMusicClient'):
-            # v33 海棠短超时优先、失败洛雪：并行竞速实测把上游打到全超时0结果，
-            # 串行但每线限2.2s，成功即出、失败不拖7秒
-            direct = _direct_resolve(entry, timeout=min(timeout, 2.0))
-            if direct is None:
-                direct = _lx_resolve(entry, timeout=min(timeout, 2.0))
-            if direct is not None:
-                entry['song_info'] = direct
-                return direct
-        # v28: JOOX 先走 GD br=128（实测解析 0.4s 级完整 mp3），
-        # 网易云海棠失败时 GD 兜底；失败回退下面原有解析，不放松验证。
-        if source in ('JooxMusicClient', 'NeteaseMusicClient'):
-            gd = _gd_resolve(entry, timeout=min(timeout, 2.8))
-            if gd is not None:
-                entry['song_info'] = gd
-                return gd
+            if source in DIRECT_SOURCES or source == 'JooxMusicClient':
+                return song  # 竞速失败直接跨源兜底，不再官方解析拖十几秒
         if fast and source in DIRECT_SOURCES:
             return song
         remain = timeout - (time.time() - started)
@@ -2131,6 +2127,28 @@ def _source_metadata(keyword, source):
         return _meta_kugou(keyword)
     return []
 
+
+_PRERESOLVE_SEM = threading.Semaphore(3)
+def _preresolve_top(payloads, n=4):
+    """v42 搜索上屏后后台预解析前几首（限并发4），点开直接拉流秒播；
+    已解析的跳过。只解析不拉整首，不压后端。"""
+    for payload in list(payloads)[:n]:
+        token = payload.get('token')
+        if not token:
+            continue
+        def _work(tok=token):
+            if not _PRERESOLVE_SEM.acquire(timeout=6):
+                return
+            try:
+                entry = REGISTRY.get(tok)
+                if entry and _is_lazy(entry['song_info']):
+                    _resolve_track(entry, timeout=3.0)
+            except Exception:
+                pass
+            finally:
+                _PRERESOLVE_SEM.release()
+        threading.Thread(target=_work, daemon=True).start()
+
 def _search_stream_source(keyword, source):
     """单源秒显：元数据一次拉满直接上屏，点开再解析完整版。"""
     label = SUPPORTED_SOURCES[source]['label']
@@ -2169,6 +2187,7 @@ def _search_stream_source(keyword, source):
             if len(_SOURCE_META_CACHE) > 64:
                 _SOURCE_META_CACHE.clear()
             _SOURCE_META_CACHE[key] = (time.time(), payloads)
+    _preresolve_top(payloads)
     for payload in payloads:
         yield f'event: result\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n'
     yield (f'event: source_done\ndata: '
@@ -2190,6 +2209,7 @@ def _search_stream_all(keyword):
     key = keyword.strip().lower()
     hit = _ALL_META_CACHE.get(key)
     if hit and time.time() - hit[0] < 21600:
+        _preresolve_top(hit[1])
         for payload in hit[1]:
             yield f'event: result\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n'
         yield f'event: done\ndata: {{"count": {len(hit[1])}}}\n\n'
@@ -2247,6 +2267,7 @@ def _search_stream_all(keyword):
     for payload in payloads:
         payload['score'] += 70 * (len(consensus.get(payload.pop('_ck'), ())) - 1)
     payloads.sort(key=lambda p: -p.get('score', 0))
+    _preresolve_top(payloads)
     for payload in payloads:
         yield f'event: result\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n'
     if payloads:
@@ -2262,12 +2283,12 @@ def _cross_source_fallback(entry):
     singers = _clean_text(getattr(meta, 'singers', ''))
     if not name:
         return False
-    keyword = f'{name} {singers}'.strip()
+    keyword = f'{_name_core(name)} {singers}'.strip()
     cands = []
     def grab(fn, src):
         try:
             for song in fn(keyword):
-                if _norm_text(song.song_name) != _norm_text(name):
+                if _name_core(song.song_name) != _name_core(name):
                     continue
                 if singers and _norm_text(singers) not in _norm_text(song.singers) \
                         and _norm_text(song.singers) not in _norm_text(singers):
@@ -2279,29 +2300,45 @@ def _cross_source_fallback(entry):
           threading.Thread(target=grab, args=(lambda k: _meta_gd(k, 'netease', 'NeteaseMusicClient', pages=1, count=30), 'NeteaseMusicClient'), daemon=True),
           threading.Thread(target=grab, args=(lambda k: _meta_gd(k, 'joox', 'JooxMusicClient', pages=1, count=30), 'JooxMusicClient'), daemon=True)]
     for t in ts: t.start()
-    for t in ts: t.join(4)
+    for t in ts: t.join(2.5)
     # 酷我优先（解析最稳），逐个严格验证完整版
     order = {'KuwoMusicClient': 0, 'NeteaseMusicClient': 1, 'JooxMusicClient': 2}
     cands.sort(key=lambda c: order.get(c[0], 9))
-    for src, song in cands[:6]:
+    # v42 兜底候选并行验真竞速（旧版串行最多 6x3.5s，缓冲主因之一）
+    uniq, seen_c = [], set()
+    for src, song in cands:
+        k = (src, str(song.identifier))
+        if k in seen_c: continue
+        seen_c.add(k)
         if src == entry.get('source') and str(song.identifier) == str(getattr(meta, 'identifier', '')):
             continue
+        uniq.append((src, song))
+    result = {}
+    def _try(src, song):
         tmp = {'song_info': song, 'meta_song': song, 'source': src,
                'headers': {}, 'cookies': {}, 'resolve_lock': threading.Lock(),
                'verified_at': 0}
         try:
-            if _verify_playable(tmp, timeout=3.5):
-                entry['song_info'] = tmp['song_info']
-                entry['meta_song'] = song
-                entry['source'] = src
-                entry['headers'] = tmp.get('headers') or {}
-                entry['cookies'] = tmp.get('cookies') or {}
-                entry['fmt'] = tmp.get('fmt')
-                entry['verified_at'] = tmp.get('verified_at', time.time())
-                print(f'[fallback] {name} 跨源兜底成功 -> {src}', flush=True)
-                return True
+            if _verify_playable(tmp, timeout=2.6) and 'tmp' not in result:
+                result['tmp'] = tmp; result['src'] = src; result['song'] = song
         except Exception:
-            continue
+            pass
+    ts = [threading.Thread(target=_try, args=c, daemon=True) for c in uniq[:4]]
+    for t in ts: t.start()
+    deadline = time.time() + 2.8
+    while time.time() < deadline and 'tmp' not in result and any(t.is_alive() for t in ts):
+        time.sleep(0.02)
+    if 'tmp' in result:
+        tmp = result['tmp']
+        entry['song_info'] = tmp['song_info']
+        entry['meta_song'] = result['song']
+        entry['source'] = result['src']
+        entry['headers'] = tmp.get('headers') or {}
+        entry['cookies'] = tmp.get('cookies') or {}
+        entry['fmt'] = tmp.get('fmt')
+        entry['verified_at'] = tmp.get('verified_at', time.time())
+        print(f"[fallback] {name} 跨源兜底成功 -> {result['src']}", flush=True)
+        return True
     return False
 
 def _search_stream_live(keyword, sources, max_playable=None):
@@ -3064,7 +3101,7 @@ def api_stream(token):
     entry = REGISTRY.get(token)
     if not entry:
         return 'expired', 404
-    song = _resolve_track(entry)
+    song = _resolve_track(entry, timeout=3.0)
     url = getattr(song, 'download_url', None)
     if url == 'mock://tone':
         data = _mock_wav_bytes()
@@ -3082,10 +3119,8 @@ def api_stream(token):
                                         'Accept-Ranges': 'bytes',
                                         'Content-Length': str(len(data))})
     if not isinstance(url, str) or not url.startswith('http'):
-        if _refresh_entry(entry, timeout=5):
-            song = entry['song_info']
-            url = getattr(song, 'download_url', None)
-        if not isinstance(url, str) or not url.startswith('http'):
+        # v42 刚竞速解析失败不再 refresh 重跑一遍，直接跨源兜底省 2.5s
+        if True:
             if _cross_source_fallback(entry):
                 song = entry['song_info']
                 url = getattr(song, 'download_url', None)
@@ -3103,7 +3138,7 @@ def api_stream(token):
             upstream_headers['Range'] = range_header
         return _HTTP.get(url, headers=upstream_headers,
                          cookies=entry['cookies'],
-                         stream=True, timeout=(2, 10), verify=False)
+                         stream=True, timeout=(1.5, 8), verify=False)
 
     _fetch_t0 = time.time()
     try:
@@ -3121,7 +3156,7 @@ def api_stream(token):
         if up is not None:
             up.close()
         # 上游拒绝/过期：重新解析一次再重试，仍失败才报错给前端移除该行
-        if _refresh_entry(entry, timeout=5):
+        if entry.get('source') != 'KugouMusicClient' and _refresh_entry(entry, timeout=2.5):
             song = entry['song_info']
             url = getattr(song, 'download_url', None)
             try:
@@ -3157,7 +3192,7 @@ def api_stream(token):
     _tot = _upstream_total(up)
     if _tot and _is_preview(song, _tot):
         up.close()
-        if _refresh_entry(entry, timeout=5):
+        if entry.get('source') != 'KugouMusicClient' and _refresh_entry(entry, timeout=2.5):
             song = entry['song_info']
             url = getattr(song, 'download_url', None)
             try:
@@ -3201,7 +3236,7 @@ def api_stream(token):
 
     def generate():
         try:
-            for chunk in up.iter_content(chunk_size=16 * 1024):
+            for chunk in up.iter_content(chunk_size=64 * 1024):
                 if chunk:
                     yield chunk
         finally:
@@ -3359,7 +3394,7 @@ if __name__ == '__main__':
     # 改用 Waitress 多线程；未装时回退 Flask threaded。
     try:
         from waitress import serve
-        print(f'[v37] waitress serve {host}:{port} threads=32', flush=True)
-        serve(app, host=host, port=port, threads=32, channel_timeout=45, cleanup_interval=5)
+        print(f'[v42] waitress serve {host}:{port} threads=48', flush=True)
+        serve(app, host=host, port=port, threads=48, channel_timeout=120, cleanup_interval=5)
     except ImportError:
         app.run(host=host, port=port, threaded=True, debug=False)
