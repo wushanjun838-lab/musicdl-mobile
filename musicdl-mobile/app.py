@@ -93,7 +93,7 @@ SUPPORTED_SOURCES = {
     'JamendoMusicClient':     {'label': 'Jamendo', 'short': 'Jamendo', 'default': False},  # v27 实测搜中文0条且单页7s，默认关避免拖首批
     # 2026-12-16 元数据接口实测返回空（上游封/需登录），保留可手动开启：
     'MiguMusicClient':    {'label': '咪咕音乐', 'short': 'Migu',    'default': False, 'available': False},
-    'KugouMusicClient':   {'label': '酷狗音乐', 'short': 'Kugou',   'default': False, 'available': False},
+    'KugouMusicClient':   {'label': '酷狗音乐', 'short': 'Kugou',   'default': False},  # v40 搜索直连1.1s秒显，播放接口被拦点开跨源兜底
     'SodaMusicClient':    {'label': '汽水音乐', 'short': 'Soda',    'default': False, 'available': False},
 }
 SOURCE_ORDER = list(SUPPORTED_SOURCES.keys())
@@ -775,8 +775,10 @@ def _resolve_track(entry, timeout=8, fast=False):
             return song
         source = entry['source']
         started = time.time()
+        if source == 'KugouMusicClient':
+            return song  # 酷狗播放接口 errcode 被拦，直接跨源兜底完整版
         if source == 'QQMusicClient':
-            lx = _lx_resolve(entry, timeout=min(timeout, 4.0))
+            lx = _lx_resolve(entry, timeout=min(timeout, 2.0))
             if lx is not None:
                 entry['song_info'] = lx
                 return lx
@@ -1962,7 +1964,7 @@ _SOURCE_ALIASES = {
     'kuwo': 'KuwoMusicClient', 'kw': 'KuwoMusicClient',
     'joox': 'JooxMusicClient',
     'bodian': 'BodianMusicClient',
-    'fivesing': 'FiveSingMusicClient',
+    'fivesing': 'FiveSingMusicClient', 'kugou': 'KugouMusicClient', 'kg': 'KugouMusicClient',
 }
 _SOURCE_META_CACHE = {}
 
@@ -1973,7 +1975,7 @@ def _meta_kuwo(keyword, limit=100):
         'show_copyright_off': 1, 'newver': 1, 'ft': 'music', 'cluster': 0,
         'strategy': 2012, 'encoding': 'utf8', 'rformat': 'json',
         'vermerge': 1, 'mobi': 1, 'issubtitle': 1},
-        headers={'User-Agent': 'Mozilla/5.0'}, timeout=(2, 5), verify=False)
+        headers={'User-Agent': 'Mozilla/5.0'}, timeout=(1.5, 3.5), verify=False)
     out = []
     for x in (r.json().get('abslist') or []):
         rid = str(x.get('MUSICRID') or '').removeprefix('MUSIC_')
@@ -1997,7 +1999,7 @@ def _meta_gd(keyword, gd_source, client_source, pages=2, count=50):
                 'count': count, 'pages': pg},
                 headers={'User-Agent': 'Mozilla/5.0',
                          'Referer': 'https://music.gdstudio.xyz/'},
-                timeout=(2, 6), verify=False)
+                timeout=(1.5, 3.5), verify=False)
             if r.status_code == 429:
                 _GD_COOLDOWN_UNTIL[0] = time.time() + 300
                 return []
@@ -2029,7 +2031,7 @@ def _meta_gd(keyword, gd_source, client_source, pages=2, count=50):
                 seen.add(song.identifier); out.append(song)
     return out
 
-def _meta_qq(keyword, pages=2):
+def _meta_qq(keyword, pages=1):
     out, seen = [], set()
     def page(pg):
         try:
@@ -2038,7 +2040,7 @@ def _meta_qq(keyword, pages=2):
                         'cr': 1, 'g_tk': 5381},
                 headers={'User-Agent': 'Mozilla/5.0',
                          'Referer': 'https://y.qq.com/'},
-                timeout=(2, 6), verify=False)
+                timeout=(1.5, 3.5), verify=False)
             rows = []
             for x in (((r.json().get('data') or {}).get('song') or {}).get('list') or []):
                 mid = str(x.get('songmid') or '')
@@ -2069,15 +2071,64 @@ def _meta_qq(keyword, pages=2):
                 seen.add(song.identifier); out.append(song)
     return out
 
+def _meta_netease_direct(keyword, limit=50):
+    r = _HTTP.post('https://music.163.com/api/cloudsearch/pc',
+        data={'s': keyword, 'type': 1, 'limit': limit, 'offset': 0},
+        headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/'},
+        timeout=(1.5, 3.5), verify=False)
+    out = []
+    for x in ((r.json().get('result') or {}).get('songs') or []):
+        rid = str(x.get('id') or ''); name = _clean_text(x.get('name'))
+        if not rid or not name: continue
+        singers = ' / '.join(_clean_text(a.get('name')) for a in (x.get('ar') or []))
+        al = x.get('al') or {}
+        out.append(_fast_song('NeteaseMusicClient', name, singers,
+            _clean_text(al.get('name')), str(al.get('picUrl') or ''),
+            int((x.get('dt') or 0) / 1000), rid, {'id': rid}))
+    return out
+
+def _meta_netease_race(keyword):
+    """GD vs 网易云直连竞速，谁先返回用谁（本地 GD 1.07s / 直连 2.06s，线上互为兜底）。"""
+    result = {}
+    def run(name, fn):
+        try:
+            rows = fn(keyword)
+            if rows and 'rows' not in result: result['rows'] = rows
+        except Exception: pass
+    ts = [threading.Thread(target=run, args=('gd', lambda k: _meta_gd(k, 'netease', 'NeteaseMusicClient', pages=1, count=50)), daemon=True),
+          threading.Thread(target=run, args=('direct', _meta_netease_direct), daemon=True)]
+    for t in ts: t.start()
+    deadline = time.time() + 4
+    while time.time() < deadline and 'rows' not in result and any(t.is_alive() for t in ts):
+        time.sleep(0.02)
+    return result.get('rows') or []
+
+def _meta_kugou(keyword, limit=50):
+    r = _HTTP.get('https://mobilecdn.kugou.com/api/v3/search/song',
+        params={'format': 'json', 'keyword': keyword, 'page': 1,
+                'pagesize': limit, 'showtype': 1},
+        headers={'User-Agent': 'Mozilla/5.0'}, timeout=(1.5, 3.5), verify=False)
+    out = []
+    for x in ((r.json().get('data') or {}).get('info') or []):
+        h = str(x.get('hash') or ''); name = _clean_text(x.get('songname'))
+        if not h or not name: continue
+        cover = str(x.get('imgurl') or '').replace('{size}', '300')
+        out.append(_fast_song('KugouMusicClient', name, _clean_text(x.get('singername')),
+            _clean_text(x.get('album_name')), cover, int(x.get('duration') or 0), h,
+            {'hash': h, 'id': h, 'album_id': x.get('album_id')}))
+    return out
+
 def _source_metadata(keyword, source):
     if source == 'KuwoMusicClient':
         return _meta_kuwo(keyword)
     if source == 'NeteaseMusicClient':
-        return _meta_gd(keyword, 'netease', source, pages=2, count=50)
+        return _meta_netease_race(keyword)
     if source == 'JooxMusicClient':
-        return _meta_gd(keyword, 'joox', source, pages=3, count=30)
+        return _meta_gd(keyword, 'joox', source, pages=1, count=50)
     if source == 'QQMusicClient':
         return _meta_qq(keyword)
+    if source == 'KugouMusicClient':
+        return _meta_kugou(keyword)
     return []
 
 def _search_stream_source(keyword, source):
@@ -2087,7 +2138,7 @@ def _search_stream_source(keyword, source):
            f'{json.dumps({"source": source, "label": label}, ensure_ascii=False)}\n\n')
     key = (keyword.strip().lower(), source)
     hit = _SOURCE_META_CACHE.get(key)
-    if hit and time.time() - hit[0] < 600:
+    if hit and time.time() - hit[0] < 21600:
         payloads = hit[1]
     else:
         songs = []
@@ -2148,7 +2199,7 @@ def _cross_source_fallback(entry):
           threading.Thread(target=grab, args=(lambda k: _meta_gd(k, 'netease', 'NeteaseMusicClient', pages=1, count=30), 'NeteaseMusicClient'), daemon=True),
           threading.Thread(target=grab, args=(lambda k: _meta_gd(k, 'joox', 'JooxMusicClient', pages=1, count=30), 'JooxMusicClient'), daemon=True)]
     for t in ts: t.start()
-    for t in ts: t.join(7)
+    for t in ts: t.join(4)
     # 酷我优先（解析最稳），逐个严格验证完整版
     order = {'KuwoMusicClient': 0, 'NeteaseMusicClient': 1, 'JooxMusicClient': 2}
     cands.sort(key=lambda c: order.get(c[0], 9))
@@ -2159,7 +2210,7 @@ def _cross_source_fallback(entry):
                'headers': {}, 'cookies': {}, 'resolve_lock': threading.Lock(),
                'verified_at': 0}
         try:
-            if _verify_playable(tmp, timeout=6):
+            if _verify_playable(tmp, timeout=3.5):
                 entry['song_info'] = tmp['song_info']
                 entry['meta_song'] = song
                 entry['source'] = src
@@ -3223,12 +3274,12 @@ if __name__ == '__main__':
                 for kw in ('晴天','周杰伦','热门歌曲','抖音热歌','经典老歌'):
                     _warm_one(kw,defaults,20)
         _cache_restore()
-        threading.Timer(25,_prewarm).start()  # v32 延迟预热，先让用户首搜
+        # v40 停用重预热：多源验证预热把后端压挂两次（health超时/搜不出），只靠选源秒显+缓存
     # v37 防挂死：Flask 开发服务器在大量 SSE/拉流并发下会假死（health 超时、点歌不播），
     # 改用 Waitress 多线程；未装时回退 Flask threaded。
     try:
         from waitress import serve
-        print(f'[v37] waitress serve {host}:{port} threads=48', flush=True)
-        serve(app, host=host, port=port, threads=48, channel_timeout=120, cleanup_interval=10)
+        print(f'[v37] waitress serve {host}:{port} threads=32', flush=True)
+        serve(app, host=host, port=port, threads=32, channel_timeout=45, cleanup_interval=5)
     except ImportError:
         app.run(host=host, port=port, threaded=True, debug=False)
