@@ -2955,4 +2955,11 @@ if __name__ == '__main__':
                     _warm_one(kw,defaults,20)
         _cache_restore()
         threading.Timer(25,_prewarm).start()  # v32 延迟预热，先让用户首搜
-    app.run(host=host, port=port, threaded=True, debug=False)
+    # v37 防挂死：Flask 开发服务器在大量 SSE/拉流并发下会假死（health 超时、点歌不播），
+    # 改用 Waitress 多线程；未装时回退 Flask threaded。
+    try:
+        from waitress import serve
+        print(f'[v37] waitress serve {host}:{port} threads=48', flush=True)
+        serve(app, host=host, port=port, threads=48, channel_timeout=120, cleanup_interval=10)
+    except ImportError:
+        app.run(host=host, port=port, threaded=True, debug=False)
