@@ -2889,7 +2889,7 @@ def _require_access_password():
         return None
     if not request.path.startswith('/api/'):
         return None
-    if request.path in ('/api/health', '/api/login'):
+    if request.path in ('/api/health', '/api/login') or request.path.startswith('/api/shouhu/'):
         return None
     cookie = request.cookies.get(AUTH_COOKIE) or ''
     if hmac.compare_digest(cookie, _auth_cookie_value()):
@@ -3340,6 +3340,152 @@ def api_file(download_id):
         return 'not ready', 404
     path = rec['path']
     return send_from_directory(os.path.dirname(path), os.path.basename(path), as_attachment=True)
+
+
+
+# ---------------------------------------------------------------------------
+# 守护 · 远程帮父母中转（与爱听共用服务器，轻量内存中转，不落盘）
+# 父母端上传 JPEG 帧并轮询指令；孩子端拉帧并发送点按/滑动/返回/主页。
+# 房间以 6 位连接码加入，父母/孩子各持随机令牌；10 分钟无活动自动清理。
+# ---------------------------------------------------------------------------
+import secrets as _secrets
+_SHOUHU_LOCK = threading.Lock()
+_SHOUHU_ROOMS = {}
+
+def _shouhu_cleanup(now=None):
+    now = now or time.time()
+    dead = [c for c, r in _SHOUHU_ROOMS.items() if now - r['seen'] > 600]
+    for c in dead:
+        _SHOUHU_ROOMS.pop(c, None)
+
+def _shouhu_room(code, token, role):
+    if not code or not token:
+        return None
+    with _SHOUHU_LOCK:
+        _shouhu_cleanup()
+        room = _SHOUHU_ROOMS.get(code)
+        if not room:
+            return None
+        expect = room['parent_token'] if role == 'parent' else room.get('child_token')
+        if not expect or not hmac.compare_digest(str(token), str(expect)):
+            return None
+        room['seen'] = time.time()
+        return room
+
+@app.route('/api/shouhu/create', methods=['POST'])
+def shouhu_create():
+    with _SHOUHU_LOCK:
+        _shouhu_cleanup()
+        if len(_SHOUHU_ROOMS) >= 50:
+            return jsonify({'error': '房间已满，请稍后再试'}), 429
+        for _ in range(100):
+            code = ''.join(_secrets.choice('0123456789') for _ in range(6))
+            if code not in _SHOUHU_ROOMS:
+                break
+        token = _secrets.token_urlsafe(24)
+        _SHOUHU_ROOMS[code] = {
+            'parent_token': token, 'child_token': None, 'frame': None,
+            'seq': 0, 'w': 0, 'h': 0, 'commands': [], 'ended': False,
+            'seen': time.time(), 'created': time.time(),
+        }
+    return jsonify({'ok': True, 'code': code, 'token': token})
+
+@app.route('/api/shouhu/join', methods=['POST'])
+def shouhu_join():
+    data = request.get_json(silent=True) or {}
+    code = str(data.get('code') or '').strip()
+    with _SHOUHU_LOCK:
+        _shouhu_cleanup()
+        room = _SHOUHU_ROOMS.get(code)
+        if not room or room['ended']:
+            return jsonify({'error': '连接码不对或已结束'}), 404
+        token = _secrets.token_urlsafe(24)
+        room['child_token'] = token
+        room['seen'] = time.time()
+    return jsonify({'ok': True, 'code': code, 'token': token})
+
+@app.route('/api/shouhu/frame', methods=['POST'])
+def shouhu_frame_upload():
+    room = _shouhu_room(request.args.get('code'), request.headers.get('X-Shouhu-Token'), 'parent')
+    if not room:
+        return jsonify({'error': '房间不存在'}), 404
+    body = request.get_data(cache=False) or b''
+    if not body or len(body) > 600 * 1024:
+        return jsonify({'error': '帧过大'}), 413
+    with _SHOUHU_LOCK:
+        room['frame'] = body
+        room['seq'] += 1
+        room['w'] = int(request.args.get('w') or 0)
+        room['h'] = int(request.args.get('h') or 0)
+        seq = room['seq']
+    return jsonify({'ok': True, 'seq': seq})
+
+@app.route('/api/shouhu/frame', methods=['GET'])
+def shouhu_frame_get():
+    room = _shouhu_room(request.args.get('code'), request.headers.get('X-Shouhu-Token'), 'child')
+    if not room:
+        return jsonify({'error': '房间不存在'}), 404
+    if room['ended']:
+        return jsonify({'error': '已结束', 'ended': True}), 410
+    since = int(request.args.get('since') or 0)
+    # 轻量长轮询：最多等 1.5 秒等新帧，减少空转请求
+    deadline = time.time() + 1.5
+    while time.time() < deadline:
+        with _SHOUHU_LOCK:
+            if room['frame'] and room['seq'] > since:
+                resp = Response(room['frame'], mimetype='image/jpeg')
+                resp.headers['X-Shouhu-Seq'] = str(room['seq'])
+                resp.headers['X-Shouhu-W'] = str(room['w'])
+                resp.headers['X-Shouhu-H'] = str(room['h'])
+                resp.headers['Cache-Control'] = 'no-store'
+                return resp
+            if room['ended']:
+                return jsonify({'error': '已结束', 'ended': True}), 410
+        time.sleep(0.05)
+    return ('', 204)
+
+@app.route('/api/shouhu/command', methods=['POST'])
+def shouhu_command():
+    room = _shouhu_room(request.args.get('code'), request.headers.get('X-Shouhu-Token'), 'child')
+    if not room:
+        return jsonify({'error': '房间不存在'}), 404
+    data = request.get_json(silent=True) or {}
+    if data.get('type') not in ('tap', 'swipe', 'back', 'home', 'recents', 'end'):
+        return jsonify({'error': '指令不对'}), 400
+    with _SHOUHU_LOCK:
+        if len(room['commands']) < 50:
+            room['commands'].append(data)
+        if data.get('type') == 'end':
+            room['ended'] = True
+    return jsonify({'ok': True})
+
+@app.route('/api/shouhu/commands', methods=['GET'])
+def shouhu_commands():
+    room = _shouhu_room(request.args.get('code'), request.headers.get('X-Shouhu-Token'), 'parent')
+    if not room:
+        return jsonify({'error': '房间不存在'}), 404
+    deadline = time.time() + 1.5
+    while time.time() < deadline:
+        with _SHOUHU_LOCK:
+            if room['commands']:
+                cmds = room['commands'][:]
+                room['commands'].clear()
+                return jsonify({'ok': True, 'commands': cmds, 'child': bool(room.get('child_token'))})
+        time.sleep(0.05)
+    with _SHOUHU_LOCK:
+        child = bool(room.get('child_token'))
+    return jsonify({'ok': True, 'commands': [], 'child': child})
+
+@app.route('/api/shouhu/end', methods=['POST'])
+def shouhu_end():
+    data = request.get_json(silent=True) or {}
+    role = 'parent' if data.get('role') == 'parent' else 'child'
+    room = _shouhu_room(data.get('code'), request.headers.get('X-Shouhu-Token'), role)
+    if room:
+        with _SHOUHU_LOCK:
+            room['ended'] = True
+            room['commands'].append({'type': 'end'})
+    return jsonify({'ok': True})
 
 
 if __name__ == '__main__':
