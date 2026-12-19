@@ -3386,6 +3386,7 @@ def shouhu_create():
         _SHOUHU_ROOMS[code] = {
             'parent_token': token, 'child_token': None, 'frame': None,
             'seq': 0, 'w': 0, 'h': 0, 'commands': [], 'ended': False,
+            'msgs': {'parent': [], 'child': []}, 'audio': {'parent': [], 'child': []},
             'seen': time.time(), 'created': time.time(),
         }
     return jsonify({'ok': True, 'code': code, 'token': token})
@@ -3450,7 +3451,7 @@ def shouhu_command():
     if not room:
         return jsonify({'error': '房间不存在'}), 404
     data = request.get_json(silent=True) or {}
-    if data.get('type') not in ('tap', 'swipe', 'back', 'home', 'recents', 'end'):
+    if data.get('type') not in ('tap', 'swipe', 'back', 'home', 'recents', 'end', 'volume', 'brightness', 'open', 'clipboard', 'getclipboard', 'lock', 'notifications'):
         return jsonify({'error': '指令不对'}), 400
     with _SHOUHU_LOCK:
         if len(room['commands']) < 50:
@@ -3475,6 +3476,65 @@ def shouhu_commands():
     with _SHOUHU_LOCK:
         child = bool(room.get('child_token'))
     return jsonify({'ok': True, 'commands': [], 'child': child})
+
+@app.route('/api/shouhu/message', methods=['POST'])
+def shouhu_message():
+    role = 'parent' if request.args.get('role') == 'parent' else 'child'
+    room = _shouhu_room(request.args.get('code'), request.headers.get('X-Shouhu-Token'), role)
+    if not room:
+        return jsonify({'error': '房间不存在'}), 404
+    text = str((request.get_json(silent=True) or {}).get('text') or '')[:500].strip()
+    if not text:
+        return jsonify({'error': '消息为空'}), 400
+    other = 'child' if role == 'parent' else 'parent'
+    with _SHOUHU_LOCK:
+        room.setdefault('msgs', {'parent': [], 'child': []})[other].append({'from': role, 'text': text, 'ts': int(time.time())})
+        room['msgs'][other] = room['msgs'][other][-50:]
+    return jsonify({'ok': True})
+
+@app.route('/api/shouhu/messages', methods=['GET'])
+def shouhu_messages():
+    role = 'parent' if request.args.get('role') == 'parent' else 'child'
+    room = _shouhu_room(request.args.get('code'), request.headers.get('X-Shouhu-Token'), role)
+    if not room:
+        return jsonify({'error': '房间不存在'}), 404
+    with _SHOUHU_LOCK:
+        msgs = room.setdefault('msgs', {'parent': [], 'child': []})[role][:]
+        room['msgs'][role].clear()
+    return jsonify({'ok': True, 'messages': msgs})
+
+@app.route('/api/shouhu/audio', methods=['POST'])
+def shouhu_audio_upload():
+    role = 'parent' if request.args.get('role') == 'parent' else 'child'
+    room = _shouhu_room(request.args.get('code'), request.headers.get('X-Shouhu-Token'), role)
+    if not room:
+        return jsonify({'error': '房间不存在'}), 404
+    body = request.get_data(cache=False) or b''
+    if not body or len(body) > 128 * 1024:
+        return jsonify({'error': '音频过大'}), 413
+    other = 'child' if role == 'parent' else 'parent'
+    with _SHOUHU_LOCK:
+        q = room.setdefault('audio', {'parent': [], 'child': []})[other]
+        q.append(body)
+        del q[:-24]
+    return jsonify({'ok': True})
+
+@app.route('/api/shouhu/audio', methods=['GET'])
+def shouhu_audio_get():
+    role = 'parent' if request.args.get('role') == 'parent' else 'child'
+    room = _shouhu_room(request.args.get('code'), request.headers.get('X-Shouhu-Token'), role)
+    if not room:
+        return jsonify({'error': '房间不存在'}), 404
+    deadline = time.time() + 1.2
+    while time.time() < deadline:
+        with _SHOUHU_LOCK:
+            q = room.setdefault('audio', {'parent': [], 'child': []})[role]
+            if q:
+                return Response(q.pop(0), mimetype='application/octet-stream')
+            if room['ended']:
+                return jsonify({'error': '已结束'}), 410
+        time.sleep(0.04)
+    return ('', 204)
 
 @app.route('/api/shouhu/end', methods=['POST'])
 def shouhu_end():
