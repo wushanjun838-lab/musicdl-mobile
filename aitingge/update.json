@@ -1,1 +1,11 @@
-{"versionName": "2.5.10", "versionCode": 155, "notes": "爱听 2.5.10 更新说明\n\n【问题修复】\n· 歌词「化烟」按定版重做：消散方式回到粒子版，旧行从左到右一块块侵蚀消失，侵蚀到的字形处冒出一缕缕烟向上飘走，不再整行化烟。\n· 烟缕细长拉丝、左右摆动袅袅上升、越飘越淡，无矩形无边缘线，不遮新行、不与新行重叠。\n\n【体验优化】\n· 化烟浓度适中为默认，设置里淡、适中、浓三档自选保持不变。\n\n本次更新不影响收藏、最近播放与授权状态，覆盖安装即可。", "urls": ["https://cdn.statically.io/gh/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk", "https://raw.githack.com/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk", "https://gh-proxy.com/https://raw.githubusercontent.com/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk", "https://raw.githubusercontent.com/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk"]}
+{
+  "versionName": "2.5.11",
+  "versionCode": 156,
+  "notes": "爱听 2.5.11 更新说明\n\n【新增功能】\n· 歌词高级消散：设置「歌词动画效果」新增「高级消散」组合档并设为默认，唱完一行按笔画碎开、随风飘走，新行粒子飞回凝聚成字。\n· 五种消散单选：笔画碎、余烬光、随风飘、凝聚成字、节拍消散，点选立即生效并记住；化烟与旧粒子飘散保留可选。\n· 余烬光带封面取色与暖金微光，节拍消散随歌曲能量快慢变化，鼓点强时碎得利落、慢歌飘得舒缓。\n\n【体验优化】\n· 全部消散效果无矩形边界、无边缘线，粒子羽化消散不遮新行、不重叠糊团。\n· 小字歌词与放大歌词两种模式粒子大小密度随字号缩放，掉帧时自动降档保流畅。\n\n本次更新不影响收藏、最近播放与授权状态，覆盖安装即可。",
+  "urls": [
+    "https://cdn.statically.io/gh/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk",
+    "https://raw.githack.com/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk",
+    "https://gh-proxy.com/https://raw.githubusercontent.com/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk",
+    "https://raw.githubusercontent.com/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk"
+  ]
+}
