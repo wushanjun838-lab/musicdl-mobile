@@ -1,12 +1,12 @@
 {
-  "versionName": "2.5.15",
-  "versionCode": 160,
-  "notes": "爱听 2.5.15 更新说明\n\n【新增功能】\n· 设置新增媒体音量透镜滑杆：拖动时滑块放大带红蓝折射边，真实调节音量。\n· 下拉刷新液滴效果：拉动时页面轻微拉伸，松手弹簧回弹。\n\n【体验优化】\n· 专辑翻页液滴拉伸：翻页途中专辑横向拉长、落位回弹，像液滴滑动。\n· 播放键液态膨胀：播放胀大回弹、暂停收缩，光圈扩散一圈。\n· 歌词流体：当前句浮起放大，上一句上浮淡出，逐字高光扫过。\n· 底部标签液态指示拉得更长：滑动越快拉伸越明显。\n· 收藏爱心液滴飞溅：爱心混液滴散开，封面轻震一下。\n· 搜索框液态展开，结果逐个错峰浮入。\n\n本次更新不影响收藏、最近播放与授权状态，覆盖安装即可。",
+  "versionName": "2.5.16",
+  "versionCode": 161,
+  "notes": "爱听 2.5.16 更新说明\n\n【新增功能】\n· 旗舰动效总开关：设置里可一键关闭八项高级动画，减动效自动停。\n· 专辑上下滑手势：左半屏上下滑调音量，右半屏上下滑调亮度，专辑形变反馈。\n· 长按专辑3D倾斜：手指移动专辑跟随倾斜，高光流动，松手弹簧回正。\n\n【体验优化】\n· 封面液态飞行：点歌封面沿飞行方向拉伸，落位回弹光晕。\n· 背景低音呼吸：光晕随音乐低音胀缩，节拍同步不抢眼。\n· 歌词逐字液滴拖尾：流光光头后三颗液滴渐隐摆动。\n· 队列拖拽液态吸附：拖起拉伸倾斜，跨行吸附，松手弹回。\n· 开屏落针双层涟漪：唱针落下两圈光晕荡开，专辑呼吸浮起。\n· 收藏翻页惯性连翻：快速甩动连翻多页，速度衰减吸附居中。\n\n本次更新不影响收藏、最近播放与授权状态，覆盖安装即可。",
   "urls": [
     "https://gh-proxy.com/https://raw.githubusercontent.com/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk",
-    "https://gh-proxy.com/https://github.com/wushanjun838-lab/musicdl-mobile/releases/download/aitingge-v2.5.15/aiting-2.5.15.apk",
+    "https://gh-proxy.com/https://github.com/wushanjun838-lab/musicdl-mobile/releases/download/aitingge-v2.5.16/aiting-2.5.16.apk",
     "https://raw.githack.com/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk",
     "https://raw.githubusercontent.com/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk",
-    "https://github.com/wushanjun838-lab/musicdl-mobile/releases/download/aitingge-v2.5.15/aiting-2.5.15.apk"
+    "https://github.com/wushanjun838-lab/musicdl-mobile/releases/download/aitingge-v2.5.16/aiting-2.5.16.apk"
   ]
 }
