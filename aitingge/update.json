@@ -1,12 +1,12 @@
 {
-  "versionName": "2.5.14",
-  "versionCode": 159,
-  "notes": "爱听 2.5.14 更新说明\n\n【新增功能】\n· 设置开关换成液滴效果：点一下液滴拉伸滑动、落位轻弹，开关状态一眼看清。\n· 全 App 提示换成流体吐司：顶部玻璃胶囊液态落入，不再是系统灰框。\n\n【体验优化】\n· 我的收藏专辑翻页重做：两侧专辑不再被透视拉成三角形，圆角阴影更高级，跟手更顺、松手慢慢滑到正中间。\n· 翻页预加载左右封面，翻过去直接显示，不闪占位、不卡顿。\n\n【问题修复】\n· 在线更新下载线路固定 gh-proxy 优先，移除会限流卡死的线路，查更新下载更稳。\n\n本次更新不影响收藏、最近播放与授权状态，覆盖安装即可。",
+  "versionName": "2.5.15",
+  "versionCode": 160,
+  "notes": "爱听 2.5.15 更新说明\n\n【新增功能】\n· 设置新增媒体音量透镜滑杆：拖动时滑块放大带红蓝折射边，真实调节音量。\n· 下拉刷新液滴效果：拉动时页面轻微拉伸，松手弹簧回弹。\n\n【体验优化】\n· 专辑翻页液滴拉伸：翻页途中专辑横向拉长、落位回弹，像液滴滑动。\n· 播放键液态膨胀：播放胀大回弹、暂停收缩，光圈扩散一圈。\n· 歌词流体：当前句浮起放大，上一句上浮淡出，逐字高光扫过。\n· 底部标签液态指示拉得更长：滑动越快拉伸越明显。\n· 收藏爱心液滴飞溅：爱心混液滴散开，封面轻震一下。\n· 搜索框液态展开，结果逐个错峰浮入。\n\n本次更新不影响收藏、最近播放与授权状态，覆盖安装即可。",
   "urls": [
     "https://gh-proxy.com/https://raw.githubusercontent.com/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk",
-    "https://gh-proxy.com/https://github.com/wushanjun838-lab/musicdl-mobile/releases/download/aitingge-v2.5.14/aiting-2.5.14.apk",
+    "https://gh-proxy.com/https://github.com/wushanjun838-lab/musicdl-mobile/releases/download/aitingge-v2.5.15/aiting-2.5.15.apk",
     "https://raw.githack.com/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk",
     "https://raw.githubusercontent.com/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk",
-    "https://github.com/wushanjun838-lab/musicdl-mobile/releases/download/aitingge-v2.5.14/aiting-2.5.14.apk"
+    "https://github.com/wushanjun838-lab/musicdl-mobile/releases/download/aitingge-v2.5.15/aiting-2.5.15.apk"
   ]
 }
