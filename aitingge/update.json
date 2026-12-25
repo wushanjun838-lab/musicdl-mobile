@@ -1,12 +1,12 @@
 {
-    "notes": "爱听 2.5.26 更新说明\n\n【新增功能】\n· 粉色兔兔主题：设置主题里新增「粉色兔兔」，点选立即生效并记住；奶油粉底、黑胶兔耳朵与蝴蝶结、爪印进度、粉色圆盘暂停键，播放时耳朵轻轻晃动。\n· 横屏沉浸舞台：手机横过来进入独立沉浸界面，左侧大黑胶、右侧大歌词，闲置后歌词放大填满右栏，细光轨进度。\n\n【体验优化】\n· 浅色主题下首页、搜索、我的、设置文字与图标自动换深梅粉，弹窗改深梅底粉边光，各页都看得清。\n· 粉色兔兔下底部栏换白粉玻璃、选中深粉字，真折射效果保留。\n· 控制行图标重设计：随机、上一曲、下一曲、队列改细线描，暂停键奶油/粉色圆盘，不再突兀。\n\n【问题修复】\n· 主题切回原主题时颜色、徽章与播放键完整恢复，不残留兔兔配色。\n· 横屏布局独立排版，歌词与进度不再压住歌名和控制行。\n\n本次更新不影响收藏、最近播放与授权状态，覆盖安装即可。",
+    "notes": "爱听 2.5.27 更新说明\n\n【新增功能】\n· 粉色兔兔加强：黑胶中心兔兔脸、两侧爪印小径与小爱心、胡萝卜挂件、播放键小兔耳。\n· 奔跑小兔：播放时小兔子在首页底部左右来回跑，耳朵摆、身后留爪印；暂停停下垂耳。\n\n【体验优化】\n· 兔耳朵缩小下移，不再遮住顶部文字和徽章；蝴蝶结避开唱针。\n· 爪印移开歌词，进度爪印放大更清楚。\n\n【问题修复】\n· 修复2.5.26兔耳朵遮挡顶部、爪印压歌词的问题。\n\n本次更新不影响收藏、最近播放与授权状态，覆盖安装即可。",
     "urls": [
         "https://gh-proxy.com/https://raw.githubusercontent.com/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk",
-        "https://gh-proxy.com/https://github.com/wushanjun838-lab/musicdl-mobile/releases/download/aitingge-v2.5.26/aiting-2.5.26.apk",
+        "https://gh-proxy.com/https://github.com/wushanjun838-lab/musicdl-mobile/releases/download/aitingge-v2.5.27/aiting-2.5.27.apk",
         "https://raw.githack.com/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk",
         "https://raw.githubusercontent.com/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk",
-        "https://github.com/wushanjun838-lab/musicdl-mobile/releases/download/aitingge-v2.5.26/aiting-2.5.26.apk"
+        "https://github.com/wushanjun838-lab/musicdl-mobile/releases/download/aitingge-v2.5.27/aiting-2.5.27.apk"
     ],
-    "versionCode": 171,
-    "versionName": "2.5.26"
+    "versionCode": 172,
+    "versionName": "2.5.27"
 }
