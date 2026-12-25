@@ -1,12 +1,12 @@
 {
-    "notes": "爱听 2.5.27 更新说明\n\n【新增功能】\n· 粉色兔兔加强：黑胶中心兔兔脸、两侧爪印小径与小爱心、胡萝卜挂件、播放键小兔耳。\n· 奔跑小兔：播放时小兔子在首页底部左右来回跑，耳朵摆、身后留爪印；暂停停下垂耳。\n\n【体验优化】\n· 兔耳朵缩小下移，不再遮住顶部文字和徽章；蝴蝶结避开唱针。\n· 爪印移开歌词，进度爪印放大更清楚。\n\n【问题修复】\n· 修复2.5.26兔耳朵遮挡顶部、爪印压歌词的问题。\n\n本次更新不影响收藏、最近播放与授权状态，覆盖安装即可。",
+    "notes": "爱听 2.5.28 更新说明\n\n【体验优化】\n· 歌词展开模式改5行：点专辑缩小后，当前句居中最大高亮，上下各2行渐淡，字体保持大、行距拉开填满中部，不再只有3行上下空。\n\n【问题修复】\n· 修复歌词展开外行被渐隐淡没、看起来只有3行的问题。\n\n本次更新不影响收藏、最近播放与授权状态，覆盖安装即可。",
     "urls": [
         "https://gh-proxy.com/https://raw.githubusercontent.com/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk",
-        "https://gh-proxy.com/https://github.com/wushanjun838-lab/musicdl-mobile/releases/download/aitingge-v2.5.27/aiting-2.5.27.apk",
+        "https://gh-proxy.com/https://github.com/wushanjun838-lab/musicdl-mobile/releases/download/aitingge-v2.5.28/aiting-2.5.28.apk",
         "https://raw.githack.com/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk",
         "https://raw.githubusercontent.com/wushanjun838-lab/musicdl-mobile/main/aitingge/aitingge.apk",
-        "https://github.com/wushanjun838-lab/musicdl-mobile/releases/download/aitingge-v2.5.27/aiting-2.5.27.apk"
+        "https://github.com/wushanjun838-lab/musicdl-mobile/releases/download/aitingge-v2.5.28/aiting-2.5.28.apk"
     ],
-    "versionCode": 172,
-    "versionName": "2.5.27"
+    "versionCode": 173,
+    "versionName": "2.5.28"
 }
