@@ -73,6 +73,16 @@ AUTH_COOKIE = 'musicdl_auth'
 # 爱听 App 内置钥匙的哈希（v35：App 密码与 Altare 环境变量不一致导致歌词/搜索全 401）
 APP_KEY_SHA256 = '1a00958f1a84dc909318b05e4bed5d535c8aff49a43fb03ecf3933be9ec88609'
 
+# 源配置热更新（2026-12-30）：上游接口挂了只改后台环境变量/此配置并重新部署，
+# App 固定走 /api/qq-search 兜底入口，不用每次发新版。
+SOURCE_CONFIG = {
+    'version': 1,
+    'qq_search_url': os.environ.get('QQ_SEARCH_URL',
+        'https://c.y.qq.com/soso/fcgi-bin/client_search_cp'),
+    'qq_smartbox_url': os.environ.get('QQ_SMARTBOX_URL',
+        'https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg'),
+}
+
 
 def _auth_cookie_value():
     return hmac.new(ACCESS_PASSWORD.encode(), b'musicdl-mobile-v1',
@@ -1208,7 +1218,7 @@ def _qq_lookup(song_name, singers, timeout=3.0):
         return hit or None
     result = None
     try:
-        r = _HTTP.get('https://c.y.qq.com/soso/fcgi-bin/client_search_cp',
+        r = _HTTP.get(SOURCE_CONFIG['qq_search_url'],
                       params={'w': f'{name} {singer}'.strip(), 'format': 'json',
                               'p': 1, 'n': 5, 'cr': 1, 'g_tk': 5381},
                       headers={'User-Agent': 'Mozilla/5.0',
@@ -2027,11 +2037,58 @@ def _meta_gd(keyword, gd_source, client_source, pages=2, count=50):
                 seen.add(song.identifier); out.append(song)
     return out
 
+
+def _qq_smartbox_rows(keyword):
+    """QQ 主搜索 500 时的 smartbox 兜底：条数少、无时长专辑，但 mid/歌名/歌手齐。"""
+    try:
+        r = _HTTP.get(SOURCE_CONFIG['qq_smartbox_url'],
+            params={'key': keyword, 'format': 'json'},
+            headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://y.qq.com/'},
+            timeout=(1.5, 3.5), verify=False)
+        items = (((r.json().get('data') or {}).get('song') or {}).get('itemlist')) or []
+        rows = []
+        for x in items:
+            mid = str(x.get('mid') or ''); name = _clean_text(x.get('name'))
+            if not mid or not name:
+                continue
+            rows.append({'mid': mid, 'name': name,
+                         'singer': _clean_text(x.get('singer')),
+                         'album': '', 'cover': '', 'duration': 0})
+        return rows
+    except Exception:
+        return []
+
+def _qq_search_rows(keyword, page=1, n=50):
+    """后台代理 QQ 搜索：主接口优先，空/500 自动 smartbox。以后换接口只改后台。"""
+    try:
+        r = _HTTP.get(SOURCE_CONFIG['qq_search_url'],
+            params={'w': keyword, 'p': page, 'n': n, 'format': 'json',
+                    'cr': 1, 'g_tk': 5381},
+            headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://y.qq.com/'},
+            timeout=(1.5, 3.5), verify=False)
+        rows = []
+        for x in (((r.json().get('data') or {}).get('song') or {}).get('list') or []):
+            mid = str(x.get('songmid') or ''); name = _clean_text(x.get('songname'))
+            if not mid or not name:
+                continue
+            albummid = str(x.get('albummid') or '')
+            rows.append({'mid': mid, 'name': name,
+                'singer': ' / '.join(_clean_text(a.get('name')) for a in (x.get('singer') or [])),
+                'album': _clean_text(x.get('albumname')),
+                'cover': (f'https://y.gtimg.cn/music/photo_new/T002R300x300M000{albummid}.jpg'
+                          if albummid else ''),
+                'duration': int(x.get('interval') or 0)})
+        if rows:
+            return rows, 'client_search_cp'
+    except Exception:
+        pass
+    return _qq_smartbox_rows(keyword), 'smartbox'
+
 def _meta_qq(keyword, pages=1):
     out, seen = [], set()
     def page(pg):
         try:
-            r = _HTTP.get('https://c.y.qq.com/soso/fcgi-bin/client_search_cp',
+            r = _HTTP.get(SOURCE_CONFIG['qq_search_url'],
                 params={'w': keyword, 'p': pg, 'n': 50, 'format': 'json',
                         'cr': 1, 'g_tk': 5381},
                 headers={'User-Agent': 'Mozilla/5.0',
@@ -2065,6 +2122,11 @@ def _meta_qq(keyword, pages=1):
         for song in results[pg]:
             if song.identifier not in seen:
                 seen.add(song.identifier); out.append(song)
+    if not out:
+        for row in _qq_smartbox_rows(keyword):
+            out.append(_fast_song('QQMusicClient', row['name'], row['singer'],
+                                  '', '', 0, row['mid'],
+                                  {'songmid': row['mid'], 'id': row['mid']}))
     return out
 
 def _meta_netease_direct(keyword, limit=50):
@@ -2959,6 +3021,22 @@ def api_health():
 def static_files(fname):
     return send_from_directory(STATIC_DIR, fname)
 
+
+
+@app.route('/api/source-config')
+def api_source_config():
+    return jsonify({'version': SOURCE_CONFIG['version'],
+                    'qq_search': '/api/qq-search'})
+
+@app.route('/api/qq-search')
+def api_qq_search():
+    """App 一次性后台兜底入口：源挂后台换，App 不用更新。"""
+    q = (request.args.get('q') or '').strip()
+    if not q:
+        return jsonify({'results': [], 'via': ''})
+    rows, via = _qq_search_rows(q)
+    return jsonify({'results': rows, 'via': via,
+                    'config_version': SOURCE_CONFIG['version']})
 
 @app.route('/api/sources')
 def api_sources():
